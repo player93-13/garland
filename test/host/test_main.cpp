@@ -191,7 +191,7 @@ struct Sim
 
 static const int kAllIds[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 98, 99, 100, 101};
 
-static void simInit(Sim &s, int id, Palette *pal, uint32_t seed)
+static void simInit(Sim &s, int id, Palette *pal, uint32_t seed, int n = LEDS_ALL)
 {
   memset(s.leds, 0, sizeof(s.leds));
   memset(s.ledstmp, 0, sizeof(s.ledstmp));
@@ -206,7 +206,7 @@ static void simInit(Sim &s, int id, Palette *pal, uint32_t seed)
   s.powerOff = false;
   s.inst = createEffect(id);
   s.ctx = Context();
-  s.ctx.n = LEDS_ALL;
+  s.ctx.n = n;
   s.ctx.leds = s.leds;
   s.ctx.palette = pal;
   s.ctx.rng = &s.rng;
@@ -382,6 +382,43 @@ static void testInvariants()
       assert(forward ? (cur >= prev) : (cur <= prev));
       prev = cur;
     }
+  }
+
+  // PixieDust sweep is N-independent and pinned: in sweepSec=6 s the boundary
+  // travels exactly one strip length at any N (reviewer addition, GARL-4):
+  // same fraction of the strip after the same seconds at N=100 and N=1300.
+  {
+    simInit(*sim, 1, &PalRainbow, 42, 100);
+    float start100 = sim->inst->st.posF;
+    bool fwd = sim->inst->st.inc > 0;
+    simRunSeconds(*sim, 2.0f, 0.02f);
+    float frac100 = ((sim->inst->st.posF - start100) / 100.0f) * (fwd ? 1.0f : -1.0f);
+
+    simInit(*sim, 1, &PalRainbow, 42, 1300);
+    assert((sim->inst->st.inc > 0) == fwd); // same seed -> same direction at any N
+    float start1300 = sim->inst->st.posF;
+    simRunSeconds(*sim, 2.0f, 0.02f);
+    float frac1300 = ((sim->inst->st.posF - start1300) / 1300.0f) * (fwd ? 1.0f : -1.0f);
+    assert(frac100 > 0.0f && frac100 - frac1300 < 0.01f && frac1300 - frac100 < 0.01f);
+    // Absolute pin: 2 s at sweepSec=6 travels 1/3 of the strip. Changing the
+    // coefficient must turn this red (it did not before this test existed).
+    assert(frac1300 > 0.31f && frac1300 < 0.36f);
+  }
+
+  // Palette phases stay bounded over long simulated uptime (wrap at the
+  // exact semantic period; unbounded float phase would lose precision).
+  {
+    simInit(*sim, 9, &PalRainbow, 42); // Aurora: wrap 512
+    simRunSeconds(*sim, 20.0f, 0.03f);
+    assert(sim->inst->st.phaseF >= 0.0f && sim->inst->st.phaseF < 512.0f);
+
+    simInit(*sim, 10, &PalRainbow, 42); // WarmHug: wrap 1536
+    simRunSeconds(*sim, 40.0f, 0.04f);
+    assert(sim->inst->st.phaseF >= 0.0f && sim->inst->st.phaseF < 1536.0f);
+
+    simInit(*sim, 12, &PalRainbow, 42); // Heartbeat: wrap 1280
+    simRunSeconds(*sim, 30.0f, 0.025f);
+    assert(sim->inst->st.phaseF >= 0.0f && sim->inst->st.phaseF < 1280.0f);
   }
 
   // VideoFrame bounds.

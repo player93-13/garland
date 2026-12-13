@@ -34,6 +34,10 @@ void fxAuroraRun(EffectInstance &inst, Context &ctx)
 
   // Palette phase: former inc per 30 ms frame -> inc/0.03 units/sec.
   st.phaseF += (float)st.inc / 0.03f * ctx.dtSec * ctx.speed;
+  // Wrap at 512: preserves sin8 (period 256) and (phase/2)&0xFF (period 512)
+  // exactly, and keeps float precision over weeks of uptime (byte phase before).
+  while (st.phaseF >= 512.0f)
+    st.phaseF -= 512.0f;
   st.posF += st.auxF * ctx.dtSec * ctx.speed;
   if (st.posF >= (float)n)
     st.posF -= (float)n;

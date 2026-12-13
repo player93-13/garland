@@ -25,6 +25,10 @@ void fxHeartbeatRun(EffectInstance &inst, Context &ctx)
   float prevPhase = st.phaseF;
   // Palette phase: former inc per 25 ms frame -> inc/0.025 units/sec.
   st.phaseF += (float)st.inc / 0.025f * ctx.dtSec * ctx.speed;
+  // Wrap at 1280 = 80*16: preserves (phase)&0xFF uses and every-80 beat
+  // crossings (wrap itself is a multiple of 80), keeps float precision.
+  while (st.phaseF >= 1280.0f)
+    st.phaseF -= 1280.0f;
   st.posF += (float)n / expandSec * ctx.dtSec * ctx.speed;
   int phase = (int)st.phaseF;
   float span = (float)n + 10.0f;

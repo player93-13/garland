@@ -20,6 +20,10 @@ void fxWarmHugRun(EffectInstance &inst, Context &ctx)
 {
   FxState &st = inst.st;
   st.phaseF += (float)st.inc / 0.04f * ctx.dtSec * ctx.speed;
+  // Wrap at 1536 = lcm(512 for sin8(phase>>1), 768 for (phase/3)&0xFF): exact
+  // semantics preserved, float precision kept over long uptime.
+  while (st.phaseF >= 1536.0f)
+    st.phaseF -= 1536.0f;
   int phase = (int)st.phaseF;
 
   for (int i = 0; i < ctx.n; i++)
