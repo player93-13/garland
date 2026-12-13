@@ -431,11 +431,81 @@ static void testInvariants()
   vf.set(999, 999, Color(0xFFFFFF)); // must not crash (ASan)
 }
 
+static void testSpeedAndCalibrateAssembler()
+{
+  // clampSpeed: default range, edges, out-of-range and NaN.
+  assert(clampSpeed(1.0f) == 1.0f);
+  assert(clampSpeed(0.25f) == 0.25f);
+  assert(clampSpeed(4.0f) == 4.0f);
+  assert(clampSpeed(2.5f) == 2.5f);
+  assert(clampSpeed(0.0f) == kSpeedMin);
+  assert(clampSpeed(0.1f) == kSpeedMin);
+  assert(clampSpeed(-3.0f) == kSpeedMin);
+  assert(clampSpeed(99.0f) == kSpeedMax);
+  assert(clampSpeed(1e30f) == kSpeedMax);
+  float nan = 0.0f / 0.0f;
+  assert(clampSpeed(nan) == kSpeedDefault);
+
+  using R = CalibrateBodyAssembler::AppendResult;
+  const char *body = "[{\"r_width\":10}]";
+  size_t blen = std::strlen(body);
+
+  // Chunked: complete only after the last chunk, bytes reassembled in order.
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, 5, 0, blen) == R::Incomplete);
+    assert(!a.complete() && a.length() == 0);
+    assert(a.append((const uint8_t *)body + 5, 5, 5, blen) == R::Incomplete);
+    assert(a.append((const uint8_t *)body + 10, blen - 10, 10, blen) == R::Complete);
+    assert(a.complete() && a.length() == blen);
+    assert(std::memcmp(a.text(), body, blen) == 0);
+  }
+  // Single chunk (immediate body, as before B13).
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, blen, 0, blen) == R::Complete);
+    assert(a.length() == blen);
+  }
+  // Oversize total -> rejected, and stays rejected until reset.
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, blen, 0, CalibrateBodyAssembler::kMaxSize + 1) == R::Rejected);
+    assert(a.failed && !a.complete());
+    assert(a.append((const uint8_t *)body, blen, 0, blen) == R::Rejected); // latched
+    a.reset();
+    assert(a.append((const uint8_t *)body, blen, 0, blen) == R::Complete); // reuse after reset
+  }
+  // Gap / out-of-order chunk -> rejected.
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, 5, 0, blen) == R::Incomplete);
+    assert(a.append((const uint8_t *)body + 10, blen - 10, 10, blen) == R::Rejected);
+  }
+  // Index 0 restarts a fresh body (new request).
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, 5, 0, blen) == R::Incomplete);
+    assert(a.append((const uint8_t *)body, blen, 0, blen) == R::Complete);
+    assert(a.length() == blen);
+  }
+  // Chunk extending past the declared total -> rejected.
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, blen + 1, 0, blen) == R::Rejected);
+  }
+  // Zero total -> rejected.
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, 0, 0, 0) == R::Rejected);
+  }
+}
+
 int main()
 {
   testColor();
   testPalettes();
   testValidate();
+  testSpeedAndCalibrateAssembler();
   testRng();
   testRegistry();
   testEffectContracts();
