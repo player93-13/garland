@@ -30,6 +30,7 @@ AsyncUDP udp;
 // B13: accumulated /calibrate request body (single request at a time, as
 // served by ESPAsyncWebServer body handlers).
 static CalibrateBodyAssembler calibrateBody;
+static bool calibrateBodyRejectedResponded = false; // send the 400 only once per body
 
 void handleSendCommand(AsyncWebServerRequest *request);
 void handleNewPal(AsyncWebServerRequest *request);
@@ -292,17 +293,23 @@ void handleCalibrateBody(AsyncWebServerRequest *request, uint8_t *data, size_t l
   // B13: the body may arrive in several chunks; only parse (and act on) the
   // complete assembled body. Oversize/out-of-order bodies are dropped (400)
   // and the previous rounds/calibration are kept.
+  if (index == 0)
+    calibrateBodyRejectedResponded = false; // first chunk of a new body
   CalibrateBodyAssembler::AppendResult result = calibrateBody.append(data, len, index, total);
   if (result == CalibrateBodyAssembler::AppendResult::Incomplete)
     return; // wait for the remaining chunks, no response yet
   if (result == CalibrateBodyAssembler::AppendResult::Rejected)
   {
-#ifdef DEBUG
-    Serial.println(F("calibrate body rejected (oversize/out-of-order)"));
-#endif
     calibrateBody.reset();
-    request->send(400);
-    return;
+    if (!calibrateBodyRejectedResponded)
+    {
+      calibrateBodyRejectedResponded = true;
+#ifdef DEBUG
+      Serial.println(F("calibrate body rejected (oversize/out-of-order)"));
+#endif
+      request->send(400);
+    }
+    return; // remaining chunks of this body are dropped silently
   }
 
   uint16_t newCount = g_app->roundsCount;

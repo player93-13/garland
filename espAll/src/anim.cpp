@@ -204,9 +204,9 @@ void AnimSetup(GarlandApp &app)
   static const int kKnownAnimIds[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 98, 99, 100, 101};
   EffectParams bootParams;
   bootParams.speed = app.state.speed; // clamped by setAnim
-  anim.setAnim((byte)clampAnimId(app.state.animId, kKnownAnimIds, 17, 101), bootParams);
-  anim.setPaletteById(resolvePaletteIndex(app.state.palId, PALS, PALCUSTOM_ID));
-  anim.doSetUp();
+  app.anim.setAnim((byte)clampAnimId(app.state.animId, kKnownAnimIds, 17, 101), bootParams);
+  app.anim.setPaletteById(resolvePaletteIndex(app.state.palId, PALS, PALCUSTOM_ID));
+  app.anim.doSetUp();
 }
 
 Color Anim::leds1[LEDS_ALL];
