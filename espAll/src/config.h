@@ -9,6 +9,7 @@ struct LastState
 {
   int animId = 101;
   int palId = 0;
+  float speed = 1.0f; // effect speed multiplier, 0.25..4 (validate clampSpeed)
 };
 
 //горизонатльное кольцо на елке

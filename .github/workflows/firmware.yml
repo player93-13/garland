@@ -44,7 +44,7 @@ jobs:
       - name: Host tests
         run: |
           g++ -std=c++17 -fsanitize=address,undefined -DCONFIG_IDF_TARGET_ESP32 -Itest/host/shim -IespAll/src \
-            espAll/src/palette.cpp espAll/src/brightness.cpp espAll/src/validate.cpp espAll/src/rng.cpp \
+            espAll/src/palette.cpp espAll/src/brightness.cpp espAll/src/validate.cpp espAll/src/rng.cpp espAll/src/storage_parse.cpp \
             espAll/src/effects_registry.cpp espAll/src/fx_helpers.cpp espAll/src/animGlow.cpp \
             espAll/src/anim_off.cpp espAll/src/anim_fill.cpp espAll/src/anim_run.cpp espAll/src/anim_randcyc.cpp \
             espAll/src/anim_randcycGlow.cpp espAll/src/anim_stars.cpp espAll/src/anim_pixiedust.cpp \

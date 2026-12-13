@@ -4,32 +4,31 @@
 #include "anim.h"
 #include "web.h"
 #include "validate.h"
+#include "storage_parse.h"
 #define LastStateFileName "/lastState.json"
 
 LastState State = LastState();
 
 // калибровка елки
-TreeRound rounds[256];
+TreeRound rounds[kRoundsCapacity];
 uint16_t rounds_count;
 
 void LoadConfig()
 {
   File _f = LittleFS.open(LastStateFileName, FILE_READ);
-  JsonDocument _doc;
-  DeserializationError _error = deserializeJson(_doc, _f);
-  if (_error) {
-#ifdef DEBUG
-    Serial.print(F("deserializeJson() failed: "));
-    Serial.println(_error.c_str());
-#endif
-    _f.close();
+  if (!_f) {
     return;
   }
-  State.animId = _doc["animId"] | 101;
-  State.palId = _doc["palId"] | 0;
+  String _content = _f.readString();
   _f.close();
+  if (!parseLastStateText(_content.c_str(), _content.length(), State)) {
+#ifdef DEBUG
+    Serial.println(F("lastState parse failed, keeping defaults"));
+#endif
+    return;
+  }
 
-  if (State.palId > 100)
+  if (State.palId > kCustomPaletteIdThreshold)
   {
     loadCustomPal(State.palId);
     // B19: keep raw custom id in State; AnimSetup resolves it to PALCUSTOM_ID.
@@ -48,8 +47,7 @@ void SaveConfig()
   }
 
   JsonDocument _doc;
-  _doc["animId"] = State.animId;
-  _doc["palId"] = State.palId;
+  lastStateToDocument(State, _doc);
 
   if (serializeJson(_doc, _f) == 0) {
 #ifdef DEBUG
@@ -70,24 +68,16 @@ void SaveCalibration(uint8_t *data, size_t len)
 void LoadCalibration()
 {
   File _f = LittleFS.open(CalibrationFileName, FILE_READ);
-  JsonDocument _doc;
-  DeserializationError _error = deserializeJson(_doc, _f);
-  if (_error) {
-#ifdef DEBUG
-    Serial.print(F("deserializeJson() failed: "));
-    Serial.println(_error.c_str());
-#endif
+  if (!_f) {
     rounds_count = 0;
-    _f.close();
     return;
   }
-
-  rounds_count = clampRoundsCount(_doc.size());
-  for (int i = 0; i < rounds_count; i++)
-  {
-    rounds[i].r_width = _doc[i]["r_width"];
-    rounds[i].r_azimuth = _doc[i]["r_azimuth"];
-    rounds[i].r_ypos = _doc[i]["r_ypos"];
-  }
+  String _content = _f.readString();
   _f.close();
+  if (!parseCalibrationText(_content.c_str(), _content.length(), rounds, kRoundsCapacity, rounds_count)) {
+#ifdef DEBUG
+    Serial.println(F("calibration parse failed, no rounds"));
+#endif
+    rounds_count = 0;
+  }
 }

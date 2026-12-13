@@ -3,12 +3,14 @@
 #include <cstring>
 #include <initializer_list>
 #include <memory>
+#include <string> // before color.h: Arduino shim min/max macros poison later <string> includes
 #include <vector>
 #include "color.h"
 #include "palette.h"
 #include "validate.h"
 #include "anim.h"
 #include "config.h"
+#include "storage_parse.h"
 
 // --- Honest stubs for Video/Calibrate host contracts (no config.cpp on host) ---
 TreeRound rounds[256] = {{10, 3, 2}};
@@ -500,12 +502,99 @@ static void testSpeedAndCalibrateAssembler()
   }
 }
 
+static bool parseLast(const char *s, LastState &out)
+{
+  return parseLastStateText(s, std::strlen(s), out);
+}
+
+static void testStorageParsing()
+{
+  // Old file without speed -> default 1.0 (backward compatible).
+  {
+    LastState s{7, 8, 9.0f};
+    assert(parseLast("{\"animId\":3,\"palId\":5}", s));
+    assert(s.animId == 3 && s.palId == 5 && s.speed == 1.0f);
+  }
+  // Pretty-printed file as shipped in data/lastState.json, with speed.
+  {
+    LastState s;
+    assert(parseLast("{\n\t\"animId\": 1,\n\t\"palId\": 1,\n\t\"speed\": 2.5\n}", s));
+    assert(s.animId == 1 && s.palId == 1 && s.speed == 2.5f);
+  }
+  // Missing fields fall back to defaults.
+  {
+    LastState s{9, 9, 9.0f};
+    assert(parseLast("{}", s));
+    assert(s.animId == 101 && s.palId == 0 && s.speed == 1.0f);
+  }
+  // Speed clamp on load.
+  {
+    LastState s;
+    assert(parseLast("{\"animId\":1,\"palId\":0,\"speed\":99}", s));
+    assert(s.speed == 4.0f);
+    assert(parseLast("{\"animId\":1,\"palId\":0,\"speed\":0}", s));
+    assert(s.speed == 0.25f);
+    assert(parseLast("{\"animId\":1,\"palId\":0,\"speed\":-2}", s));
+    assert(s.speed == 0.25f);
+  }
+  // Custom palette id is preserved raw (B19; resolved later by AnimSetup).
+  {
+    LastState s;
+    assert(parseLast("{\"animId\":1,\"palId\":1234567}", s));
+    assert(s.palId == 1234567 && s.palId > kCustomPaletteIdThreshold);
+  }
+  // Broken JSON / wrong root shape -> failure, output untouched.
+  for (const char *bad : {"", "{", "not json", "[1,2]", "{\"animId\":}", "{\"animId\":1}junk"})
+  {
+    LastState sentinel{42, 43, 3.0f};
+    assert(!parseLast(bad, sentinel));
+    assert(sentinel.animId == 42 && sentinel.palId == 43 && sentinel.speed == 3.0f);
+  }
+  // save -> parse roundtrip (document built by lastStateToDocument).
+  {
+    JsonDocument doc;
+    LastState in{4, 12345, 0.5f};
+    lastStateToDocument(in, doc);
+    LastState out;
+    assert(parseLastState(doc, out));
+    assert(out.animId == 4 && out.palId == 12345 && out.speed == 0.5f);
+    // And an over-range speed is clamped already in the document builder.
+    LastState hot{4, 0, 42.0f};
+    lastStateToDocument(hot, doc);
+    assert(parseLastState(doc, out));
+    assert(out.speed == 4.0f);
+  }
+
+  // Calibration: valid array, clamping to capacity, broken input untouched.
+  {
+    TreeRound rr[4] = {};
+    uint16_t cnt = 99;
+    const char *txt = "[{\"r_width\":10,\"r_azimuth\":3,\"r_ypos\":2},{\"r_width\":20,\"r_azimuth\":5,\"r_ypos\":7}]";
+    assert(parseCalibrationText(txt, std::strlen(txt), rr, 4, cnt));
+    assert(cnt == 2);
+    assert(rr[0].r_width == 10 && rr[0].r_azimuth == 3 && rr[0].r_ypos == 2);
+    assert(rr[1].r_width == 20 && rr[1].r_azimuth == 5 && rr[1].r_ypos == 7);
+
+    // Capacity clamp: 2 entries into a 1-slot buffer.
+    assert(parseCalibrationText(txt, std::strlen(txt), rr, 1, cnt));
+    assert(cnt == 1 && rr[0].r_width == 10);
+
+    TreeRound sentinelR[1] = {{77, 78, 79}};
+    uint16_t sentinelC = 55;
+    { const char *b = "[{\"r_width\":}"; assert(!parseCalibrationText(b, std::strlen(b), sentinelR, 1, sentinelC)); }
+    assert(sentinelC == 55 && sentinelR[0].r_width == 77);
+    { const char *b = "{\"r_width\":10}"; assert(!parseCalibrationText(b, std::strlen(b), sentinelR, 1, sentinelC)); } // object, not array
+    assert(sentinelC == 55 && sentinelR[0].r_width == 77);
+  }
+}
+
 int main()
 {
   testColor();
   testPalettes();
   testValidate();
   testSpeedAndCalibrateAssembler();
+  testStorageParsing();
   testRng();
   testRegistry();
   testEffectContracts();
