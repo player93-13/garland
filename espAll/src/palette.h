@@ -32,3 +32,4 @@ extern Palette PalParty;
 extern Palette PalHeat;
 extern Palette PalFire;
 extern Palette PalIceBlue;
+extern Palette PalCustom; // storage owned by anim.cpp, capacity kCustomPaletteCapacity (validate.h)

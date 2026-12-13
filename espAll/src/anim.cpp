@@ -5,18 +5,13 @@
 #include "config.h"
 #include "validate.h"
 
-extern LastState State;
-
-Color PalCustom_ [64];
+Color PalCustom_[kCustomPaletteCapacity];
 Palette PalCustom = { 1, PalCustom_ };
 
 Color *leds;
 CRGB leds_FastLed[LEDS_ALL];
 
-//video (E2: typed frame instead of a cast over wallBytes)
-VideoFrame videoFrame;
-bool wallBytesReady = false;
-bool runWallVideo = false;
+// Video double buffer lives in Anim::videoExchange_ (engine-owned, E3).
 
 uint16_t frames = 0;
 unsigned long secTime;
@@ -32,7 +27,7 @@ Anim::Anim()
   ctx.leds = leds;
   ctx.palette = nullptr;
   ctx.rng = &rng;
-  ctx.video = &videoFrame;
+  ctx.video = &videoExchange_.readableMutable();
   ctx.scratch.seq = seq;
   ctx.scratch.positions = positions;
   ctx.scratch.ledstmp = ledstmp;
@@ -70,7 +65,7 @@ bool Anim::run()
   // B9: one captured now; all deadline comparisons via signed wrap-safe diff.
   unsigned long now = millis();
   uint16_t period = inst != nullptr ? inst->def->periodMs : 20;
-  if ((int32_t)(uint32_t)(now - nextms) < 0 || off || (runWallVideo && !wallBytesReady)) {
+  if ((int32_t)(uint32_t)(now - nextms) < 0 || off || (runWallVideo && !videoExchange_.ready())) {
     return false;
   }
 
@@ -99,15 +94,17 @@ bool Anim::run()
     ctx.dtSec = dtClamped > 0 ? (float)dtClamped / 1000.0f : (float)period / 1000.0f;
     ctx.speed = inst->params.speed;
     ctx.leds = leds;
+    // Pin the readable frame for this render and consume the ready flag up
+    // front: a packet published during the render sets it again for the
+    // next frame instead of being silently cleared afterwards.
+    ctx.video = &videoExchange_.readableMutable();
+    if (runWallVideo)
+      videoExchange_.clearReady();
     if (inst->def->run != nullptr) {
       inst->def->run(*inst, ctx);
     }
     // Off effect signals via ctx.powerOff: this frame still renders (as
     // before); the next run() call returns early with PIN_PS_ON HIGH.
-  }
-
-  if (runWallVideo) {
-    wallBytesReady = false;
   }
 
   int transc = 0;
@@ -162,6 +159,7 @@ void Anim::performSetup()
   ctx.nowSec = (float)millis() / 1000.0f;
   ctx.speed = inst != nullptr ? inst->params.speed : 1.0f;
   ctx.palette = palette;
+  ctx.video = &videoExchange_.readableMutable();
 
   if (inst != nullptr && inst->def->setup != nullptr) {
     inst->def->setup(*inst, ctx);
@@ -178,26 +176,37 @@ void Anim::doSetUp()
 
 void Anim::setAnim(byte animInd)
 {
+  setAnim(animInd, EffectParams());
+}
+
+void Anim::setAnim(byte animInd, const EffectParams &params)
+{
+  EffectParams clamped = params;
+  clamped.speed = clampSpeed(clamped.speed);
   off = false;
-  inst = createEffect(animInd); // unknown id -> Off def (registry)
+  inst = createEffect(animInd, clamped); // unknown id -> Off def (registry)
   runWallVideo = inst->def->isVideoWall;
   needsSetup = true;
 }
 
 Anim anim = Anim();
 
-void AnimSetup()
+void AnimSetup(GarlandApp &app)
 {
-  FastLED.addLeds<APA106, board::kPinOrange2, GRB>(leds_FastLed, board::kLedSegments[0].offset, board::kLedSegments[0].count);
-  FastLED.addLeds<APA106, board::kPinOrange1, GRB>(leds_FastLed, board::kLedSegments[1].offset, board::kLedSegments[1].count);
-  FastLED.addLeds<APA106, board::kPinBlue1, GRB>(leds_FastLed, board::kLedSegments[2].offset, board::kLedSegments[2].count);
-  FastLED.addLeds<APA106, board::kPinGreen1, GRB>(leds_FastLed, board::kLedSegments[3].offset, board::kLedSegments[3].count);
+  // Segment pins come from the Board table itself (constexpr subscript is a
+  // valid template argument), so LedSegment::pin is the single source.
+  FastLED.addLeds<APA106, board::kLedSegments[0].pin, GRB>(leds_FastLed, board::kLedSegments[0].offset, board::kLedSegments[0].count);
+  FastLED.addLeds<APA106, board::kLedSegments[1].pin, GRB>(leds_FastLed, board::kLedSegments[1].offset, board::kLedSegments[1].count);
+  FastLED.addLeds<APA106, board::kLedSegments[2].pin, GRB>(leds_FastLed, board::kLedSegments[2].offset, board::kLedSegments[2].count);
+  FastLED.addLeds<APA106, board::kLedSegments[3].pin, GRB>(leds_FastLed, board::kLedSegments[3].offset, board::kLedSegments[3].count);
 
-  LoadConfig();
+  // Config was already loaded by the composition root (main.cpp order).
   static const int kKnownAnimIds[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 98, 99, 100, 101};
-  anim.setAnim((byte)clampAnimId(State.animId, kKnownAnimIds, 17, 101));
-  anim.setPaletteById(resolvePaletteIndex(State.palId, PALS, PALCUSTOM_ID));
-  anim.doSetUp();
+  EffectParams bootParams;
+  bootParams.speed = app.state.speed; // clamped by setAnim
+  app.anim.setAnim((byte)clampAnimId(app.state.animId, kKnownAnimIds, 17, 101), bootParams);
+  app.anim.setPaletteById(resolvePaletteIndex(app.state.palId, PALS, PALCUSTOM_ID));
+  app.anim.doSetUp();
 }
 
 Color Anim::leds1[LEDS_ALL];

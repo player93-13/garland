@@ -12,23 +12,25 @@
 #include "palette.h"
 #include "anim.h"
 #include "config.h"
+#include "web.h"
 #include "validate.h"
+#include "storage_parse.h"
 
 #define JSONpalFile "/pallete.json"
 
-extern Anim anim;
-extern Palette PalCustom;
-extern Color PalCustom_[];
-extern VideoFrame videoFrame;
-extern bool wallBytesReady;
-extern bool runWallVideo;
-extern LastState State;
-extern TreeRound rounds[];
-extern uint16_t rounds_count;
+// Wiring handed in by the composition root (main.cpp) via WebServerSetup().
+// No extern globals in this file anymore (E3): engine, state, custom
+// palette storage, rounds and the video exchange all come through g_app.
+static GarlandApp *g_app = nullptr;
 
 AsyncWebServer server(80); // Create a webserver object that listens for HTTP request on port 80
 AsyncWebSocket ws("/ws");
 AsyncUDP udp;
+
+// B13: accumulated /calibrate request body (single request at a time, as
+// served by ESPAsyncWebServer body handlers).
+static CalibrateBodyAssembler calibrateBody;
+static bool calibrateBodyRejectedResponded = false; // send the 400 only once per body
 
 void handleSendCommand(AsyncWebServerRequest *request);
 void handleNewPal(AsyncWebServerRequest *request);
@@ -40,14 +42,15 @@ void deletePal(int id);
 void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType type, void *arg, uint8_t *data, size_t len);
 void wsRunColor(Color c);
 
-void WebServerSetup()
+void WebServerSetup(GarlandApp &app)
 {
+  g_app = &app;
   if (udp.listen(3265)) { // прием видеокадра
     udp.onPacket([](AsyncUDPPacket packet) {
-      if (!udpPacketOk(packet.length(), VIDEO_WIDTH * VIDEO_HEIGHT * sizeof(Color)))
-        return;
-      memcpy(&videoFrame, packet.data(), packet.length());
-      wallBytesReady = true;
+      // Engine-owned double buffer: writes the inactive frame, oversize dropped.
+      // The web layer only publishes; it never touches the readable buffer.
+      if (g_app != nullptr)
+        g_app->video.receive(packet.data(), packet.length());
       });
   }
 
@@ -112,25 +115,53 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
 
 void wsRunColor(Color _c)
 {
-  PalCustom.numColors = 1;
-  PalCustom_[0] = _c;
+  g_app->customPalette.numColors = 1;
+  g_app->customColors[0] = _c;
 
-  anim.setAnim(ANIM_FILL_ID);
-  anim.setPaletteById(PALCUSTOM_ID);
+  g_app->anim.setAnim(ANIM_FILL_ID);
+  g_app->anim.setPaletteById(PALCUSTOM_ID);
 }
 
-void loadCustomPal(int pId)
+// Single read/write path for pallete.json (E3): every operation reads the
+// document once through here and, when it writes, serializes it once here.
+// A failed read returns false and callers must not write (E0 behavior).
+static bool readPaletteDocument(JsonDocument &doc)
 {
   File _f = LittleFS.open(JSONpalFile, "r");
-  JsonDocument _doc;
-  DeserializationError _error = deserializeJson(_doc, _f);
+  if (!_f)
+    return false;
+  DeserializationError _error = deserializeJson(doc, _f);
+  _f.close();
   if (_error) {
 #ifdef DEBUG
     Serial.print(F("deserializeJson() failed: "));
     Serial.println(_error.c_str());
 #endif
-    PalCustom.numColors = 0; // B16 guard yields black instead of a stale palette
-    _f.close();
+    return false;
+  }
+  return true;
+}
+
+static bool writePaletteDocument(JsonDocument &doc)
+{
+  File _fw = LittleFS.open(JSONpalFile, "w");
+  if (!_fw)
+    return false;
+  serializeJson(doc, _fw);
+  _fw.close();
+#ifdef DEBUG
+  Serial.print(JSONpalFile);
+  Serial.println(" updated.");
+#endif
+  return true;
+}
+
+void loadCustomPal(GarlandApp &app, int pId)
+{
+  JsonDocument _doc;
+  if (!readPaletteDocument(_doc))
+  {
+    app.customPalette.numColors = 0; // B16 guard yields black instead of a stale palette
     return;
   }
   int pindex = -1;
@@ -145,13 +176,12 @@ void loadCustomPal(int pId)
   }
   if (pindex == -1)
   {
-    PalCustom.numColors = 0; // B16 guard yields black instead of a stale palette
-    _f.close();
+    app.customPalette.numColors = 0; // B16 guard yields black instead of a stale palette
     return;
   }
 
-  int leng = clampCustomColorCount((int)_doc[pindex]["colors"].size(), 64); // B4, capacity of PalCustom_[64]
-  PalCustom.numColors = leng;
+  int leng = clampCustomColorCount((int)_doc[pindex]["colors"].size(), kCustomPaletteCapacity); // B4
+  app.customPalette.numColors = leng;
   for (int j = 0; j < leng; j++)
   {
     char str[7];
@@ -169,9 +199,8 @@ void loadCustomPal(int pId)
     _c.g = color[1];
     _c.b = color[2];
 
-    PalCustom_[j] = _c;
+    app.customColors[j] = _c;
   }
-  _f.close();
 }
 
 void handleSendCommand(AsyncWebServerRequest *request)
@@ -183,18 +212,26 @@ void handleSendCommand(AsyncWebServerRequest *request)
     if (aId < 0 || aId > 101)
       aId = 101; // avoid (byte) truncation in setAnim wrapping to a valid anim
 
-    State.animId = aId;
-    State.palId = pId;
-    SaveConfig();
+    g_app->state.animId = aId;
+    g_app->state.palId = pId;
 
-    if (pId > 100)
+    EffectParams params;
+    params.speed = g_app->state.speed; // absent "speed" field keeps the previous speed
+    if (request->hasParam("speed", true))
     {
-      loadCustomPal(pId);
+      params.speed = clampSpeed(request->getParam("speed", true)->value().toFloat());
+      g_app->state.speed = params.speed;
+    }
+    SaveConfig(g_app->state);
+
+    if (pId > kCustomPaletteIdThreshold)
+    {
+      loadCustomPal(*g_app, pId);
       pId = PALCUSTOM_ID;
     }
 
-    anim.setAnim(aId);
-    anim.setPaletteById(pId);
+    g_app->anim.setAnim(aId, params);
+    g_app->anim.setPaletteById(pId);
 
     request->send(200);
     return;
@@ -253,44 +290,55 @@ void handleCalibrate(AsyncWebServerRequest *request)
 
 void handleCalibrateBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total)
 {
-  JsonDocument _doc;
-  if (deserializeJson(_doc, data)) {
+  // B13: the body may arrive in several chunks; only parse (and act on) the
+  // complete assembled body. Oversize/out-of-order bodies are dropped (400)
+  // and the previous rounds/calibration are kept.
+  if (index == 0)
+    calibrateBodyRejectedResponded = false; // first chunk of a new body
+  CalibrateBodyAssembler::AppendResult result = calibrateBody.append(data, len, index, total);
+  if (result == CalibrateBodyAssembler::AppendResult::Incomplete)
+    return; // wait for the remaining chunks, no response yet
+  if (result == CalibrateBodyAssembler::AppendResult::Rejected)
+  {
+    calibrateBody.reset();
+    if (!calibrateBodyRejectedResponded)
+    {
+      calibrateBodyRejectedResponded = true;
+#ifdef DEBUG
+      Serial.println(F("calibrate body rejected (oversize/out-of-order)"));
+#endif
+      request->send(400);
+    }
+    return; // remaining chunks of this body are dropped silently
+  }
+
+  uint16_t newCount = g_app->roundsCount;
+  if (!parseCalibrationText(calibrateBody.text(), calibrateBody.length(), g_app->rounds, kRoundsCapacity, newCount))
+  {
+    calibrateBody.reset();
     request->send(400); // keep previous rounds/calibration on corrupt body (B15)
     return;
   }
-  rounds_count = clampRoundsCount(_doc.size());
-  for (int i = 0; i < rounds_count; i++)
-  {
-    rounds[i].r_width = _doc[i]["r_width"];
-    rounds[i].r_azimuth = _doc[i]["r_azimuth"];
-    rounds[i].r_ypos = _doc[i]["r_ypos"];
-  }
+  g_app->roundsCount = newCount;
 
   if (request->url() == "/calibrate_save")
   {
-    SaveCalibration(data, len);
+    SaveCalibration(calibrateBody.bytes(), calibrateBody.length()); // full assembled body
+    calibrateBody.reset();
     request->redirect("/");
     return;
   }
 
-  anim.setAnim(ANIM_CALIBRATE_ID);
+  calibrateBody.reset();
+  g_app->anim.setAnim(ANIM_CALIBRATE_ID);
   request->send(200);
 }
 
 void addNePalToFile(long id, String palName, String colors)
 {
-  File _f = LittleFS.open(JSONpalFile, "r");
-
   JsonDocument _doc;
-  DeserializationError _error = deserializeJson(_doc, _f);
-  if (_error) {
-#ifdef DEBUG
-    Serial.print(F("deserializeJson() failed: "));
-    Serial.println(_error.c_str());
-#endif
-    _f.close();
-    return;
-  }
+  if (!readPaletteDocument(_doc))
+    return; // broken file: no write (E0 behavior)
 
   JsonDocument _newP;
   _newP["id"] = id;
@@ -302,32 +350,14 @@ void addNePalToFile(long id, String palName, String colors)
   }
 
   _doc.add(_newP);
-
-  _f.close();
-
-  File _fw = LittleFS.open(JSONpalFile, "w");
-  serializeJson(_doc, _fw);
-  _fw.close();
-#ifdef DEBUG
-  Serial.print(JSONpalFile);
-  Serial.println(" updated.");
-#endif
+  writePaletteDocument(_doc);
 }
 
 void deletePal(int id)
 {
-  File _f = LittleFS.open(JSONpalFile, "r");
-
   JsonDocument _doc;
-  DeserializationError _error = deserializeJson(_doc, _f);
-  if (_error) {
-#ifdef DEBUG
-    Serial.print(F("deserializeJson() failed: "));
-    Serial.println(_error.c_str());
-#endif
-    _f.close();
-    return;
-  }
+  if (!readPaletteDocument(_doc))
+    return; // broken file: no write (E0 behavior)
 
   for (int i = 0; i < _doc.size(); i++)
   {
@@ -338,13 +368,5 @@ void deletePal(int id)
       break;
     }
   }
-  _f.close();
-
-  File _fw = LittleFS.open(JSONpalFile, "w");
-  serializeJson(_doc, _fw);
-  _fw.close();
-#ifdef DEBUG
-  Serial.print(JSONpalFile);
-  Serial.println(" updated.");
-#endif
+  writePaletteDocument(_doc);
 }

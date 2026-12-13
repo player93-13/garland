@@ -4,14 +4,14 @@
 // §8.6: fall velocity scaled by N/300 so crossing time is length-independent.
 // Owner decision (E2 review, Major 3): fall speed is 10 px/s at the reference
 // length, not the former 50 px/s.
-// *** VISUAL RECHECK PARAMETER (owner) ***: kFallPxPerSec and the spawn
-// rate below need the owner's eye on real hardware; they are named constants
-// precisely so they can be tuned without code archaeology.
+// *** VISUAL RECHECK PARAMETER (owner) ***: kSnowFallPxPerSec (anim.h) and
+// the spawn rate below need the owner's eye on real hardware; they are named
+// constants precisely so they can be tuned without code archaeology.
 // Former spawn: random(6)==0 per 30 ms frame -> 1/(6*0.03) per sec, pos in [0,N/6).
 // Flake positions (1/16 px fixed point) live in scratch.positions (engine-owned);
 // st.pos is the active flake count. Former per-cell life/brightness quantization
 // collapses to full-white flakes at sub-frame-dt speeds.
-static const float kFallPxPerSec = 10.0f;
+static const float kFallPxPerSec = kSnowFallPxPerSec;
 static const float kSpawnPerSec = 1.0f / (6.0f * 0.03f);
 
 void fxSnowSetup(EffectInstance &inst, Context &ctx)

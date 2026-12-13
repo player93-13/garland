@@ -1,4 +1,6 @@
 #pragma once
 
-void WebServerSetup();
-void loadCustomPal(int pId);
+#include "config.h"
+
+void WebServerSetup(GarlandApp &app);
+void loadCustomPal(GarlandApp &app, int pId);

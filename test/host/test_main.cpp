@@ -3,12 +3,14 @@
 #include <cstring>
 #include <initializer_list>
 #include <memory>
+#include <string> // before color.h: Arduino shim min/max macros poison later <string> includes
 #include <vector>
 #include "color.h"
 #include "palette.h"
 #include "validate.h"
 #include "anim.h"
 #include "config.h"
+#include "storage_parse.h"
 
 // --- Honest stubs for Video/Calibrate host contracts (no config.cpp on host) ---
 TreeRound rounds[256] = {{10, 3, 2}};
@@ -431,16 +433,242 @@ static void testInvariants()
   vf.set(999, 999, Color(0xFFFFFF)); // must not crash (ASan)
 }
 
+static void testSpeedAndCalibrateAssembler()
+{
+  // clampSpeed: default range, edges, out-of-range and NaN.
+  assert(clampSpeed(1.0f) == 1.0f);
+  assert(clampSpeed(0.25f) == 0.25f);
+  assert(clampSpeed(4.0f) == 4.0f);
+  assert(clampSpeed(2.5f) == 2.5f);
+  assert(clampSpeed(0.0f) == kSpeedMin);
+  assert(clampSpeed(0.1f) == kSpeedMin);
+  assert(clampSpeed(-3.0f) == kSpeedMin);
+  assert(clampSpeed(99.0f) == kSpeedMax);
+  assert(clampSpeed(1e30f) == kSpeedMax);
+  float nan = 0.0f / 0.0f;
+  assert(clampSpeed(nan) == kSpeedDefault);
+
+  using R = CalibrateBodyAssembler::AppendResult;
+  const char *body = "[{\"r_width\":10}]";
+  size_t blen = std::strlen(body);
+
+  // Chunked: complete only after the last chunk, bytes reassembled in order.
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, 5, 0, blen) == R::Incomplete);
+    assert(!a.complete() && a.length() == 0);
+    assert(a.append((const uint8_t *)body + 5, 5, 5, blen) == R::Incomplete);
+    assert(a.append((const uint8_t *)body + 10, blen - 10, 10, blen) == R::Complete);
+    assert(a.complete() && a.length() == blen);
+    assert(std::memcmp(a.text(), body, blen) == 0);
+  }
+  // Single chunk (immediate body, as before B13).
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, blen, 0, blen) == R::Complete);
+    assert(a.length() == blen);
+  }
+  // Oversize total -> rejected, and stays rejected until reset.
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, blen, 0, CalibrateBodyAssembler::kMaxSize + 1) == R::Rejected);
+    assert(a.failed && !a.complete());
+    assert(a.append((const uint8_t *)body, blen, 0, blen) == R::Rejected); // latched
+    a.reset();
+    assert(a.append((const uint8_t *)body, blen, 0, blen) == R::Complete); // reuse after reset
+  }
+  // Gap / out-of-order chunk -> rejected.
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, 5, 0, blen) == R::Incomplete);
+    assert(a.append((const uint8_t *)body + 10, blen - 10, 10, blen) == R::Rejected);
+  }
+  // Index 0 restarts a fresh body (new request).
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, 5, 0, blen) == R::Incomplete);
+    assert(a.append((const uint8_t *)body, blen, 0, blen) == R::Complete);
+    assert(a.length() == blen);
+  }
+  // Chunk extending past the declared total -> rejected.
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, blen + 1, 0, blen) == R::Rejected);
+  }
+  // Zero total -> rejected.
+  {
+    CalibrateBodyAssembler a;
+    assert(a.append((const uint8_t *)body, 0, 0, 0) == R::Rejected);
+  }
+}
+
+static bool parseLast(const char *s, LastState &out)
+{
+  return parseLastStateText(s, std::strlen(s), out);
+}
+
+static void testStorageParsing()
+{
+  // Old file without speed -> default 1.0 (backward compatible).
+  {
+    LastState s{7, 8, 9.0f};
+    assert(parseLast("{\"animId\":3,\"palId\":5}", s));
+    assert(s.animId == 3 && s.palId == 5 && s.speed == 1.0f);
+  }
+  // Pretty-printed file as shipped in data/lastState.json, with speed.
+  {
+    LastState s;
+    assert(parseLast("{\n\t\"animId\": 1,\n\t\"palId\": 1,\n\t\"speed\": 2.5\n}", s));
+    assert(s.animId == 1 && s.palId == 1 && s.speed == 2.5f);
+  }
+  // Missing fields fall back to defaults.
+  {
+    LastState s{9, 9, 9.0f};
+    assert(parseLast("{}", s));
+    assert(s.animId == 101 && s.palId == 0 && s.speed == 1.0f);
+  }
+  // Speed clamp on load.
+  {
+    LastState s;
+    assert(parseLast("{\"animId\":1,\"palId\":0,\"speed\":99}", s));
+    assert(s.speed == 4.0f);
+    assert(parseLast("{\"animId\":1,\"palId\":0,\"speed\":0}", s));
+    assert(s.speed == 0.25f);
+    assert(parseLast("{\"animId\":1,\"palId\":0,\"speed\":-2}", s));
+    assert(s.speed == 0.25f);
+  }
+  // Custom palette id is preserved raw (B19; resolved later by AnimSetup).
+  {
+    LastState s;
+    assert(parseLast("{\"animId\":1,\"palId\":1234567}", s));
+    assert(s.palId == 1234567 && s.palId > kCustomPaletteIdThreshold);
+  }
+  // Broken JSON / wrong root shape -> failure, output untouched.
+  for (const char *bad : {"", "{", "not json", "[1,2]", "{\"animId\":}", "{\"animId\":1}junk"})
+  {
+    LastState sentinel{42, 43, 3.0f};
+    assert(!parseLast(bad, sentinel));
+    assert(sentinel.animId == 42 && sentinel.palId == 43 && sentinel.speed == 3.0f);
+  }
+  // save -> parse roundtrip (document built by lastStateToDocument).
+  {
+    JsonDocument doc;
+    LastState in{4, 12345, 0.5f};
+    lastStateToDocument(in, doc);
+    LastState out;
+    assert(parseLastState(doc, out));
+    assert(out.animId == 4 && out.palId == 12345 && out.speed == 0.5f);
+    // And an over-range speed is clamped already in the document builder.
+    LastState hot{4, 0, 42.0f};
+    lastStateToDocument(hot, doc);
+    assert(parseLastState(doc, out));
+    assert(out.speed == 4.0f);
+  }
+
+  // Calibration: valid array, clamping to capacity, broken input untouched.
+  {
+    TreeRound rr[4] = {};
+    uint16_t cnt = 99;
+    const char *txt = "[{\"r_width\":10,\"r_azimuth\":3,\"r_ypos\":2},{\"r_width\":20,\"r_azimuth\":5,\"r_ypos\":7}]";
+    assert(parseCalibrationText(txt, std::strlen(txt), rr, 4, cnt));
+    assert(cnt == 2);
+    assert(rr[0].r_width == 10 && rr[0].r_azimuth == 3 && rr[0].r_ypos == 2);
+    assert(rr[1].r_width == 20 && rr[1].r_azimuth == 5 && rr[1].r_ypos == 7);
+
+    // Capacity clamp: 2 entries into a 1-slot buffer.
+    assert(parseCalibrationText(txt, std::strlen(txt), rr, 1, cnt));
+    assert(cnt == 1 && rr[0].r_width == 10);
+
+    TreeRound sentinelR[1] = {{77, 78, 79}};
+    uint16_t sentinelC = 55;
+    { const char *b = "[{\"r_width\":}"; assert(!parseCalibrationText(b, std::strlen(b), sentinelR, 1, sentinelC)); }
+    assert(sentinelC == 55 && sentinelR[0].r_width == 77);
+    { const char *b = "{\"r_width\":10}"; assert(!parseCalibrationText(b, std::strlen(b), sentinelR, 1, sentinelC)); } // object, not array
+    assert(sentinelC == 55 && sentinelR[0].r_width == 77);
+  }
+}
+
+static void testVideoExchange()
+{
+  VideoFrameExchange ex;
+  assert(!ex.ready());
+  assert(eq(ex.readable().at(0, 0), Color(0))); // zero-initialized
+
+  uint8_t frameA[sizeof(VideoFrame)];
+  std::memset(frameA, 0xA0, sizeof(frameA));
+  uint8_t frameB[sizeof(VideoFrame)];
+  std::memset(frameB, 0x0B, sizeof(frameB));
+
+  // First packet publishes frame A.
+  assert(ex.receive(frameA, sizeof(frameA)));
+  assert(ex.ready());
+  const VideoFrame *readA = &ex.readable();
+  assert(eq(readA->at(0, 0), Color(0xA0A0A0)));
+
+  // UDP writes the inactive frame; the readable one is untouched pre-publish.
+  VideoFrame &w = ex.writable();
+  assert(&w != readA);
+  std::memcpy(w.px, frameB, sizeof(frameB));
+  assert(&ex.readable() == readA);                 // still the same buffer
+  assert(eq(ex.readable().at(0, 0), Color(0xA0A0A0))); // still frame A contents
+  ex.publish();
+  assert(&ex.readable() != readA);
+  assert(eq(ex.readable().at(0, 0), Color(0x0B0B0B)));
+  ex.clearReady();
+  assert(!ex.ready());
+
+  // Oversize packet is dropped whole: readable and ready unchanged.
+  uint8_t big[sizeof(VideoFrame) + 1] = {};
+  const VideoFrame *before = &ex.readable();
+  assert(!ex.receive(big, sizeof(big)));
+  assert(&ex.readable() == before);
+  assert(eq(ex.readable().at(0, 0), Color(0x0B0B0B)));
+  assert(!ex.ready());
+  assert(!ex.receive(nullptr, 1));
+
+  // Short packet: prefix copied into the inactive frame, then published.
+  assert(ex.receive(frameA, 3));
+  assert(ex.ready());
+  assert(eq(ex.readable().at(0, 0), Color(0xA0A0A0))); // first pixel overwritten
+}
+
+static void testSnowSpeedPin()
+{
+  // Behavioral pin (E3 minor a): the first spawned flake must travel at the
+  // owner-pinned 10 px/s reference speed (scaled by N/300) -- mutating the
+  // constant to 50 px/s moves it ~215 px in 1 s and turns this red.
+  auto sim = std::make_unique<Sim>();
+  simInit(*sim, 11, &PalRainbow, 42); // Snow
+  sim->ctx.dtSec = 0.02f;
+  int guard = 0;
+  while (sim->inst->st.pos == 0 && guard++ < 1000)
+  {
+    sim->ctx.nowSec += 0.02f;
+    sim->inst->def->run(*sim->inst, sim->ctx);
+  }
+  assert(sim->inst->st.pos >= 1);
+  int spawn16 = (int)sim->positions[0]; // first flake stays at index 0 while alive
+  simRunSeconds(*sim, 1.0f, 0.02f);     // exactly 50 frames of 20 ms
+  assert(sim->inst->st.pos >= 1);
+  float travelledPx = (float)((int)sim->positions[0] - spawn16) / 16.0f;
+  // 10 px/s at N/300 = ~43.7 px/s, per-frame 1/16 truncation -> ~40 px in 1 s.
+  assert(travelledPx > 35.0f && travelledPx < 48.0f);
+}
+
 int main()
 {
   testColor();
   testPalettes();
   testValidate();
+  testSpeedAndCalibrateAssembler();
+  testStorageParsing();
   testRng();
   testRegistry();
   testEffectContracts();
   testPeriodIndependence();
   testInvariants();
+  testVideoExchange();
+  testSnowSpeedPin();
   std::printf("host tests OK\n");
   return 0;
 }

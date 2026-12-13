@@ -14,7 +14,7 @@ int clampPaletteIndex(int id, int paletteCount)
 
 int resolvePaletteIndex(int id, int paletteCount, int customId)
 {
-  if (id > 100)
+  if (id > kCustomPaletteIdThreshold)
     return clampPaletteIndex(customId, paletteCount);
   return clampPaletteIndex(id, paletteCount);
 }
@@ -34,7 +34,7 @@ int clampAnimId(int id, const int *knownIds, size_t knownCount, int fallback)
 
 uint16_t clampRoundsCount(size_t size)
 {
-  return size > 256 ? 256 : (uint16_t)size;
+  return size > (size_t)kRoundsCapacity ? (uint16_t)kRoundsCapacity : (uint16_t)size;
 }
 
 namespace
@@ -81,6 +81,56 @@ bool hasCapacity(size_t index, size_t count)
 int clampPaletteCut(int palCut)
 {
   return palCut <= 0 ? 1 : palCut;
+}
+
+float clampSpeed(float speed)
+{
+  if (speed != speed) // NaN
+    return kSpeedDefault;
+  if (speed < kSpeedMin)
+    return kSpeedMin;
+  if (speed > kSpeedMax)
+    return kSpeedMax;
+  return speed;
+}
+
+CalibrateBodyAssembler::AppendResult CalibrateBodyAssembler::append(const uint8_t *data, size_t len, size_t index, size_t total)
+{
+  if (failed)
+    return AppendResult::Rejected;
+  if (data == nullptr && len > 0)
+  {
+    failed = true;
+    return AppendResult::Rejected;
+  }
+  if (index == 0)
+  {
+    // First chunk of a body restarts assembly (also recovers after reset).
+    expected = total;
+    received = 0;
+    if (total == 0 || total > kMaxSize)
+    {
+      failed = true;
+      return AppendResult::Rejected;
+    }
+  }
+  else if (total != expected)
+  {
+    failed = true;
+    return AppendResult::Rejected;
+  }
+  if (index != received || index + len > expected)
+  {
+    failed = true;
+    return AppendResult::Rejected;
+  }
+  if (len > 0)
+  {
+    for (size_t i = 0; i < len; i++)
+      buffer[index + i] = (char)data[i];
+    received += len;
+  }
+  return complete() ? AppendResult::Complete : AppendResult::Incomplete;
 }
 
 int clampCustomColorCount(int count, int capacity)
