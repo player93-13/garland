@@ -1,9 +1,10 @@
 #include "anim.h"
 #include "config.h"
+#include <cstring>
+#include <cmath>
+
 // часть гирлянды которая транспонируется на елку (1 / K)
 #define GARL_WALL_K 4
-
-// #define PI 3.14159265
 
 struct Point
 {
@@ -56,7 +57,7 @@ void TreeCalibrate()
       if(offset + j >= GARL) break;
 
       float angle = (azimuth - j) * 2.0 * PI / width + PI;
-      uint16_t x = round(((1.0 - cos(angle)) / 2.0) * k);
+      uint16_t x = (uint16_t)round(((1.0 - cos(angle)) / 2.0) * k);
       Garland[offset + j] = Point(x, ypos);
     }
 
@@ -64,31 +65,59 @@ void TreeCalibrate()
   }
 }
 
-void Anim::animVideo_SetUp()
+// Same wall serpentine mapping as Anim::showWallFrame(), on ctx buffers.
+static void showWallFrameCtx(Context &ctx)
 {
-  // затемняем
-  memset(leds, 0, sizeof(Color) * LEDS_ALL);
+  int k = WALL_OFFSET;
+  for (int i = 0; i < VIDEO_WIDTH; i++)
+  {
+    if (i % 2 == 0)
+    {
+      for (int j = 5; j < VIDEO_HEIGHT - 1; j++)
+      {
+        ctx.leds[k++] = ctx.video->at(i, j);
+        if(k > ctx.n - 1) break;
+      }
+    }
+    else
+    {
+      for (int j = VIDEO_HEIGHT - 1; j >= 0; j--)
+      {
+        ctx.leds[k++] = ctx.video->at(i, j);
+        if(k > ctx.n - 1) break;
+      }
+    }
+  }
+}
+
+void fxVideoSetup(EffectInstance &inst, Context &ctx)
+{
+  inst.st.startSec = ctx.nowSec;
+  memset(ctx.leds, 0, sizeof(Color) * (size_t)ctx.n);
   memset(Garland, 0, sizeof(Point) * GARL);
   LoadCalibration();
   TreeCalibrate();
 }
 
-void Anim::animVideo_Run()
+void fxVideoRun(EffectInstance &inst, Context &ctx)
 {
+  (void)inst;
   // занавес
-  showWallFrame();
+  showWallFrameCtx(ctx);
 
   //елка
-  for (uint16_t i = 0; i < GARL; i++)
+  for (uint16_t i = 0; i < GARL && (int)i < ctx.n; i++)
   {
     Point p = Garland[i];
-    leds[i] = getMatrix(p.X, p.Y);
+    ctx.leds[i] = ctx.video->at(p.X, p.Y);
   }
 
   //звезда
   for (uint16_t i = 0; i < STAR; i++)
   {
     Point p = Star[i];
-    leds[i + GARL] = getMatrix(p.X, p.Y);
+    int idx = (int)(i + GARL);
+    if (idx < ctx.n)
+      ctx.leds[idx] = ctx.video->at(p.X, p.Y);
   }
 }
