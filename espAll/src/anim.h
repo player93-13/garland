@@ -26,11 +26,6 @@
 #define WALL_OFFSET board::kWallOffset
 #define LEDS_ALL board::kLedsAll // number of LEDs in the strip.
 
-#define BRIGHTNESS 255 // brightness adjustment, up to 255
-#define STARBRIGHTNESS 215
-#define WALLBRIGHTNESS 215
-
-#define ANIMS 13 // number of animations
 #define PALS 8   // number of palettes
 #define PALCUSTOM_ID 7
 #define ANIM_CALIBRATE_ID 98
@@ -56,8 +51,6 @@ private:
   static Color leds2[LEDS_ALL];
   // auxiliary colors array
   static Color ledstmp[LEDS_ALL];
-
-  void animStart();
 
   // length of animation timeslot (period)
   byte period;
@@ -116,9 +109,6 @@ private:
   void (Anim::*setUpImpl)();
 
   // animation implementations
-  void animStart_SetUp();
-  void animStart_Run();
-
   void animRun_SetUp();
   void animRun_Run();
 
