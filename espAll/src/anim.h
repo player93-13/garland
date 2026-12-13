@@ -1,5 +1,4 @@
-#ifndef anim_h
-#define anim_h
+#pragma once
 #include "palette.h"
 #include "board/Board.h"
 
@@ -217,5 +216,3 @@ unsigned int rng();
 byte rngb();
 
 void AnimSetup();
-
-#endif

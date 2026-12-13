@@ -1,5 +1,4 @@
-#ifndef color_h
-#define color_h
+#pragma once
 #include <Arduino.h>
 #include "brightness.h"
 
@@ -115,5 +114,3 @@ struct Color
     Serial.print(F("b=")); Serial.println(b);
   }
 } ;
-
-#endif

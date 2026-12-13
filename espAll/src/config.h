@@ -1,3 +1,8 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
 #define CalibrationFileName "/calibration.json"
 
 struct LastState

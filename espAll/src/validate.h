@@ -1,5 +1,4 @@
-#ifndef validate_h
-#define validate_h
+#pragma once
 
 #include <cstddef>
 #include <cstdint>
@@ -25,5 +24,3 @@ bool parseWsColor(const uint8_t *data, size_t len, Color &out);
 
 // B8: row/column index in [0, height).
 bool validRow(int y, int height);
-
-#endif
