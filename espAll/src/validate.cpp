@@ -14,7 +14,7 @@ int clampPaletteIndex(int id, int paletteCount)
 
 int resolvePaletteIndex(int id, int paletteCount, int customId)
 {
-  if (id > 100)
+  if (id > kCustomPaletteIdThreshold)
     return clampPaletteIndex(customId, paletteCount);
   return clampPaletteIndex(id, paletteCount);
 }
