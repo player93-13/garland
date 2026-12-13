@@ -13,6 +13,7 @@
 #include "anim.h"
 #include "config.h"
 #include "validate.h"
+#include "storage_parse.h"
 
 #define JSONpalFile "/pallete.json"
 
@@ -26,6 +27,10 @@ extern uint16_t rounds_count;
 AsyncWebServer server(80); // Create a webserver object that listens for HTTP request on port 80
 AsyncWebSocket ws("/ws");
 AsyncUDP udp;
+
+// B13: accumulated /calibrate request body (single request at a time, as
+// served by ESPAsyncWebServer body handlers).
+static CalibrateBodyAssembler calibrateBody;
 
 void handleSendCommand(AsyncWebServerRequest *request);
 void handleNewPal(AsyncWebServerRequest *request);
@@ -114,18 +119,46 @@ void wsRunColor(Color _c)
   anim.setPaletteById(PALCUSTOM_ID);
 }
 
-void loadCustomPal(int pId)
+// Single read/write path for pallete.json (E3): every operation reads the
+// document once through here and, when it writes, serializes it once here.
+// A failed read returns false and callers must not write (E0 behavior).
+static bool readPaletteDocument(JsonDocument &doc)
 {
   File _f = LittleFS.open(JSONpalFile, "r");
-  JsonDocument _doc;
-  DeserializationError _error = deserializeJson(_doc, _f);
+  if (!_f)
+    return false;
+  DeserializationError _error = deserializeJson(doc, _f);
+  _f.close();
   if (_error) {
 #ifdef DEBUG
     Serial.print(F("deserializeJson() failed: "));
     Serial.println(_error.c_str());
 #endif
+    return false;
+  }
+  return true;
+}
+
+static bool writePaletteDocument(JsonDocument &doc)
+{
+  File _fw = LittleFS.open(JSONpalFile, "w");
+  if (!_fw)
+    return false;
+  serializeJson(doc, _fw);
+  _fw.close();
+#ifdef DEBUG
+  Serial.print(JSONpalFile);
+  Serial.println(" updated.");
+#endif
+  return true;
+}
+
+void loadCustomPal(int pId)
+{
+  JsonDocument _doc;
+  if (!readPaletteDocument(_doc))
+  {
     PalCustom.numColors = 0; // B16 guard yields black instead of a stale palette
-    _f.close();
     return;
   }
   int pindex = -1;
@@ -141,11 +174,10 @@ void loadCustomPal(int pId)
   if (pindex == -1)
   {
     PalCustom.numColors = 0; // B16 guard yields black instead of a stale palette
-    _f.close();
     return;
   }
 
-  int leng = clampCustomColorCount((int)_doc[pindex]["colors"].size(), 64); // B4, capacity of PalCustom_[64]
+  int leng = clampCustomColorCount((int)_doc[pindex]["colors"].size(), kCustomPaletteCapacity); // B4
   PalCustom.numColors = leng;
   for (int j = 0; j < leng; j++)
   {
@@ -166,7 +198,6 @@ void loadCustomPal(int pId)
 
     PalCustom_[j] = _c;
   }
-  _f.close();
 }
 
 void handleSendCommand(AsyncWebServerRequest *request)
@@ -180,15 +211,23 @@ void handleSendCommand(AsyncWebServerRequest *request)
 
     State.animId = aId;
     State.palId = pId;
+
+    EffectParams params;
+    params.speed = State.speed; // absent "speed" field keeps the previous speed
+    if (request->hasParam("speed", true))
+    {
+      params.speed = clampSpeed(request->getParam("speed", true)->value().toFloat());
+      State.speed = params.speed;
+    }
     SaveConfig();
 
-    if (pId > 100)
+    if (pId > kCustomPaletteIdThreshold)
     {
       loadCustomPal(pId);
       pId = PALCUSTOM_ID;
     }
 
-    anim.setAnim(aId);
+    anim.setAnim(aId, params);
     anim.setPaletteById(pId);
 
     request->send(200);
@@ -248,44 +287,49 @@ void handleCalibrate(AsyncWebServerRequest *request)
 
 void handleCalibrateBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total)
 {
-  JsonDocument _doc;
-  if (deserializeJson(_doc, data)) {
+  // B13: the body may arrive in several chunks; only parse (and act on) the
+  // complete assembled body. Oversize/out-of-order bodies are dropped (400)
+  // and the previous rounds/calibration are kept.
+  CalibrateBodyAssembler::AppendResult result = calibrateBody.append(data, len, index, total);
+  if (result == CalibrateBodyAssembler::AppendResult::Incomplete)
+    return; // wait for the remaining chunks, no response yet
+  if (result == CalibrateBodyAssembler::AppendResult::Rejected)
+  {
+#ifdef DEBUG
+    Serial.println(F("calibrate body rejected (oversize/out-of-order)"));
+#endif
+    calibrateBody.reset();
+    request->send(400);
+    return;
+  }
+
+  uint16_t newCount = rounds_count;
+  if (!parseCalibrationText(calibrateBody.text(), calibrateBody.length(), rounds, kRoundsCapacity, newCount))
+  {
+    calibrateBody.reset();
     request->send(400); // keep previous rounds/calibration on corrupt body (B15)
     return;
   }
-  rounds_count = clampRoundsCount(_doc.size());
-  for (int i = 0; i < rounds_count; i++)
-  {
-    rounds[i].r_width = _doc[i]["r_width"];
-    rounds[i].r_azimuth = _doc[i]["r_azimuth"];
-    rounds[i].r_ypos = _doc[i]["r_ypos"];
-  }
+  rounds_count = newCount;
 
   if (request->url() == "/calibrate_save")
   {
-    SaveCalibration(data, len);
+    SaveCalibration(calibrateBody.bytes(), calibrateBody.length()); // full assembled body
+    calibrateBody.reset();
     request->redirect("/");
     return;
   }
 
+  calibrateBody.reset();
   anim.setAnim(ANIM_CALIBRATE_ID);
   request->send(200);
 }
 
 void addNePalToFile(long id, String palName, String colors)
 {
-  File _f = LittleFS.open(JSONpalFile, "r");
-
   JsonDocument _doc;
-  DeserializationError _error = deserializeJson(_doc, _f);
-  if (_error) {
-#ifdef DEBUG
-    Serial.print(F("deserializeJson() failed: "));
-    Serial.println(_error.c_str());
-#endif
-    _f.close();
-    return;
-  }
+  if (!readPaletteDocument(_doc))
+    return; // broken file: no write (E0 behavior)
 
   JsonDocument _newP;
   _newP["id"] = id;
@@ -297,32 +341,14 @@ void addNePalToFile(long id, String palName, String colors)
   }
 
   _doc.add(_newP);
-
-  _f.close();
-
-  File _fw = LittleFS.open(JSONpalFile, "w");
-  serializeJson(_doc, _fw);
-  _fw.close();
-#ifdef DEBUG
-  Serial.print(JSONpalFile);
-  Serial.println(" updated.");
-#endif
+  writePaletteDocument(_doc);
 }
 
 void deletePal(int id)
 {
-  File _f = LittleFS.open(JSONpalFile, "r");
-
   JsonDocument _doc;
-  DeserializationError _error = deserializeJson(_doc, _f);
-  if (_error) {
-#ifdef DEBUG
-    Serial.print(F("deserializeJson() failed: "));
-    Serial.println(_error.c_str());
-#endif
-    _f.close();
-    return;
-  }
+  if (!readPaletteDocument(_doc))
+    return; // broken file: no write (E0 behavior)
 
   for (int i = 0; i < _doc.size(); i++)
   {
@@ -333,13 +359,5 @@ void deletePal(int id)
       break;
     }
   }
-  _f.close();
-
-  File _fw = LittleFS.open(JSONpalFile, "w");
-  serializeJson(_doc, _fw);
-  _fw.close();
-#ifdef DEBUG
-  Serial.print(JSONpalFile);
-  Serial.println(" updated.");
-#endif
+  writePaletteDocument(_doc);
 }

@@ -318,6 +318,7 @@ public:
   void setPalette(Palette *pal);
   void setPaletteById(int id);
   void setAnim(byte animInd);
+  void setAnim(byte animInd, const EffectParams &params); // speed clamped inside
   bool run(); // returns true if actual change has completed, or false if it's dummy call (previous call was too recent in time)
   void doSetUp();
 

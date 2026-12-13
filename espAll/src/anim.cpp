@@ -178,8 +178,15 @@ void Anim::doSetUp()
 
 void Anim::setAnim(byte animInd)
 {
+  setAnim(animInd, EffectParams());
+}
+
+void Anim::setAnim(byte animInd, const EffectParams &params)
+{
+  EffectParams clamped = params;
+  clamped.speed = clampSpeed(clamped.speed);
   off = false;
-  inst = createEffect(animInd); // unknown id -> Off def (registry)
+  inst = createEffect(animInd, clamped); // unknown id -> Off def (registry)
   runWallVideo = inst->def->isVideoWall;
   needsSetup = true;
 }
@@ -197,7 +204,9 @@ void AnimSetup()
 
   LoadConfig();
   static const int kKnownAnimIds[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 98, 99, 100, 101};
-  anim.setAnim((byte)clampAnimId(State.animId, kKnownAnimIds, 17, 101));
+  EffectParams bootParams;
+  bootParams.speed = State.speed; // clamped by setAnim
+  anim.setAnim((byte)clampAnimId(State.animId, kKnownAnimIds, 17, 101), bootParams);
   anim.setPaletteById(resolvePaletteIndex(State.palId, PALS, PALCUSTOM_ID));
   anim.doSetUp();
 }

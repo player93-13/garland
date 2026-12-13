@@ -57,7 +57,7 @@ void SaveConfig()
   _f.close();
 }
 
-void SaveCalibration(uint8_t *data, size_t len)
+void SaveCalibration(const uint8_t *data, size_t len)
 {
   LittleFS.remove(CalibrationFileName);
   File _f = LittleFS.open(CalibrationFileName, FILE_WRITE);
