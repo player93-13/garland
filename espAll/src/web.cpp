@@ -129,6 +129,7 @@ void loadCustomPal(int pId)
     Serial.print(F("deserializeJson() failed: "));
     Serial.println(_error.c_str());
 #endif
+    PalCustom.numColors = 0; // B16 guard yields black instead of a stale palette
     _f.close();
     return;
   }
@@ -144,6 +145,7 @@ void loadCustomPal(int pId)
   }
   if (pindex == -1)
   {
+    PalCustom.numColors = 0; // B16 guard yields black instead of a stale palette
     _f.close();
     return;
   }
@@ -151,6 +153,8 @@ void loadCustomPal(int pId)
   int leng = _doc[pindex]["colors"].size();
   if (leng > 64)
     leng = 64;
+  if (leng < 0)
+    leng = 0;
   PalCustom.numColors = leng;
   for (int j = 0; j < leng; j++)
   {
@@ -161,7 +165,7 @@ void loadCustomPal(int pId)
       str[i] = temp[i];
     }
     str[6] = '\0';
-    byte color[3];
+    byte color[3] = {0, 0, 0}; // short/non-string entries stay deterministic black
     hex2bin(str, color);
 
     Color _c;
@@ -180,6 +184,8 @@ void handleSendCommand(AsyncWebServerRequest *request)
   {
     int aId = request->getParam("b1", true)->value().toInt();
     int pId = request->getParam("b2", true)->value().toInt();
+    if (aId < 0 || aId > 101)
+      aId = 101; // avoid (byte) truncation in setAnim wrapping to a valid anim
 
     State.animId = aId;
     State.palId = pId;
@@ -252,7 +258,10 @@ void handleCalibrate(AsyncWebServerRequest *request)
 void handleCalibrateBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total)
 {
   JsonDocument _doc;
-  deserializeJson(_doc, data);
+  if (deserializeJson(_doc, data)) {
+    request->send(400); // keep previous rounds/calibration on corrupt body (B15)
+    return;
+  }
   rounds_count = clampRoundsCount(_doc.size());
   for (int i = 0; i < rounds_count; i++)
   {
