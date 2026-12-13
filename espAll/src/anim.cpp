@@ -5,8 +5,6 @@
 #include "config.h"
 #include "validate.h"
 
-extern LastState State;
-
 Color PalCustom_[kCustomPaletteCapacity];
 Palette PalCustom = { 1, PalCustom_ };
 
@@ -193,7 +191,7 @@ void Anim::setAnim(byte animInd, const EffectParams &params)
 
 Anim anim = Anim();
 
-void AnimSetup()
+void AnimSetup(GarlandApp &app)
 {
   // Segment pins come from the Board table itself (constexpr subscript is a
   // valid template argument), so LedSegment::pin is the single source.
@@ -202,12 +200,12 @@ void AnimSetup()
   FastLED.addLeds<APA106, board::kLedSegments[2].pin, GRB>(leds_FastLed, board::kLedSegments[2].offset, board::kLedSegments[2].count);
   FastLED.addLeds<APA106, board::kLedSegments[3].pin, GRB>(leds_FastLed, board::kLedSegments[3].offset, board::kLedSegments[3].count);
 
-  LoadConfig();
+  // Config was already loaded by the composition root (main.cpp order).
   static const int kKnownAnimIds[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 98, 99, 100, 101};
   EffectParams bootParams;
-  bootParams.speed = State.speed; // clamped by setAnim
-  anim.setAnim((byte)clampAnimId(State.animId, kKnownAnimIds, 17, 101), bootParams);
-  anim.setPaletteById(resolvePaletteIndex(State.palId, PALS, PALCUSTOM_ID));
+  bootParams.speed = app.state.speed; // clamped by setAnim
+  anim.setAnim((byte)clampAnimId(app.state.animId, kKnownAnimIds, 17, 101), bootParams);
+  anim.setPaletteById(resolvePaletteIndex(app.state.palId, PALS, PALCUSTOM_ID));
   anim.doSetUp();
 }
 

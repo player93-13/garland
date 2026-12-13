@@ -353,4 +353,5 @@ public:
   }
 };
 
-void AnimSetup();
+struct GarlandApp; // config.h (forward only; anim.cpp includes it)
+void AnimSetup(GarlandApp &app);

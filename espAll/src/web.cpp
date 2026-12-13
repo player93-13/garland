@@ -12,17 +12,16 @@
 #include "palette.h"
 #include "anim.h"
 #include "config.h"
+#include "web.h"
 #include "validate.h"
 #include "storage_parse.h"
 
 #define JSONpalFile "/pallete.json"
 
-extern Anim anim;
-extern Palette PalCustom;
-extern Color PalCustom_[];
-extern LastState State;
-extern TreeRound rounds[];
-extern uint16_t rounds_count;
+// Wiring handed in by the composition root (main.cpp) via WebServerSetup().
+// No extern globals in this file anymore (E3): engine, state, custom
+// palette storage, rounds and the video exchange all come through g_app.
+static GarlandApp *g_app = nullptr;
 
 AsyncWebServer server(80); // Create a webserver object that listens for HTTP request on port 80
 AsyncWebSocket ws("/ws");
@@ -42,12 +41,15 @@ void deletePal(int id);
 void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType type, void *arg, uint8_t *data, size_t len);
 void wsRunColor(Color c);
 
-void WebServerSetup()
+void WebServerSetup(GarlandApp &app)
 {
+  g_app = &app;
   if (udp.listen(3265)) { // прием видеокадра
     udp.onPacket([](AsyncUDPPacket packet) {
       // Engine-owned double buffer: writes the inactive frame, oversize dropped.
-      anim.videoExchange().receive(packet.data(), packet.length());
+      // The web layer only publishes; it never touches the readable buffer.
+      if (g_app != nullptr)
+        g_app->video.receive(packet.data(), packet.length());
       });
   }
 
@@ -112,11 +114,11 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
 
 void wsRunColor(Color _c)
 {
-  PalCustom.numColors = 1;
-  PalCustom_[0] = _c;
+  g_app->customPalette.numColors = 1;
+  g_app->customColors[0] = _c;
 
-  anim.setAnim(ANIM_FILL_ID);
-  anim.setPaletteById(PALCUSTOM_ID);
+  g_app->anim.setAnim(ANIM_FILL_ID);
+  g_app->anim.setPaletteById(PALCUSTOM_ID);
 }
 
 // Single read/write path for pallete.json (E3): every operation reads the
@@ -153,12 +155,12 @@ static bool writePaletteDocument(JsonDocument &doc)
   return true;
 }
 
-void loadCustomPal(int pId)
+void loadCustomPal(GarlandApp &app, int pId)
 {
   JsonDocument _doc;
   if (!readPaletteDocument(_doc))
   {
-    PalCustom.numColors = 0; // B16 guard yields black instead of a stale palette
+    app.customPalette.numColors = 0; // B16 guard yields black instead of a stale palette
     return;
   }
   int pindex = -1;
@@ -173,12 +175,12 @@ void loadCustomPal(int pId)
   }
   if (pindex == -1)
   {
-    PalCustom.numColors = 0; // B16 guard yields black instead of a stale palette
+    app.customPalette.numColors = 0; // B16 guard yields black instead of a stale palette
     return;
   }
 
   int leng = clampCustomColorCount((int)_doc[pindex]["colors"].size(), kCustomPaletteCapacity); // B4
-  PalCustom.numColors = leng;
+  app.customPalette.numColors = leng;
   for (int j = 0; j < leng; j++)
   {
     char str[7];
@@ -196,7 +198,7 @@ void loadCustomPal(int pId)
     _c.g = color[1];
     _c.b = color[2];
 
-    PalCustom_[j] = _c;
+    app.customColors[j] = _c;
   }
 }
 
@@ -209,26 +211,26 @@ void handleSendCommand(AsyncWebServerRequest *request)
     if (aId < 0 || aId > 101)
       aId = 101; // avoid (byte) truncation in setAnim wrapping to a valid anim
 
-    State.animId = aId;
-    State.palId = pId;
+    g_app->state.animId = aId;
+    g_app->state.palId = pId;
 
     EffectParams params;
-    params.speed = State.speed; // absent "speed" field keeps the previous speed
+    params.speed = g_app->state.speed; // absent "speed" field keeps the previous speed
     if (request->hasParam("speed", true))
     {
       params.speed = clampSpeed(request->getParam("speed", true)->value().toFloat());
-      State.speed = params.speed;
+      g_app->state.speed = params.speed;
     }
-    SaveConfig();
+    SaveConfig(g_app->state);
 
     if (pId > kCustomPaletteIdThreshold)
     {
-      loadCustomPal(pId);
+      loadCustomPal(*g_app, pId);
       pId = PALCUSTOM_ID;
     }
 
-    anim.setAnim(aId, params);
-    anim.setPaletteById(pId);
+    g_app->anim.setAnim(aId, params);
+    g_app->anim.setPaletteById(pId);
 
     request->send(200);
     return;
@@ -303,14 +305,14 @@ void handleCalibrateBody(AsyncWebServerRequest *request, uint8_t *data, size_t l
     return;
   }
 
-  uint16_t newCount = rounds_count;
-  if (!parseCalibrationText(calibrateBody.text(), calibrateBody.length(), rounds, kRoundsCapacity, newCount))
+  uint16_t newCount = g_app->roundsCount;
+  if (!parseCalibrationText(calibrateBody.text(), calibrateBody.length(), g_app->rounds, kRoundsCapacity, newCount))
   {
     calibrateBody.reset();
     request->send(400); // keep previous rounds/calibration on corrupt body (B15)
     return;
   }
-  rounds_count = newCount;
+  g_app->roundsCount = newCount;
 
   if (request->url() == "/calibrate_save")
   {
@@ -321,7 +323,7 @@ void handleCalibrateBody(AsyncWebServerRequest *request, uint8_t *data, size_t l
   }
 
   calibrateBody.reset();
-  anim.setAnim(ANIM_CALIBRATE_ID);
+  g_app->anim.setAnim(ANIM_CALIBRATE_ID);
   request->send(200);
 }
 
