@@ -2,48 +2,64 @@
 #include "color.h"
 #include "palette.h"
 
-#define DUST_LENGTH 20
-void Anim::animPixieDustGrad_SetUp() {
-    phase = 0;
-    curColorOffset = 128;
-    prevColorOffset = 0;
-    palCut = random(1,4);
-    inc = random(2)*2-1;
-    if (inc > 0) {
-        phase = -DUST_LENGTH/2;
-    } else {
-        phase = LEDS_ALL + DUST_LENGTH/2;
-    }
-    glowSetUp();
+// §8.6: same timing as PixieDust: sweepSec=6, holdSec=18, dust = 20/300 of N.
+static const float kSweepSec = 6.0f;
+static const float kDustFrac = 20.0f / 300.0f;
+
+void fxPixieDustGradSetup(EffectInstance &inst, Context &ctx)
+{
+  FxState &st = inst.st;
+  st.startSec = ctx.nowSec;
+  st.curOff = 128;
+  st.prevOff = 0;
+  st.palCut = ctx.rng->nextInt(1, 4);
+  st.inc = ctx.rng->nextInt(2) * 2 - 1;
+  int dust = (int)(kDustFrac * (float)ctx.n);
+  st.auxF = (float)dust;
+  st.posF = st.inc > 0 ? -(float)dust / 2.0f : (float)ctx.n + (float)dust / 2.0f;
+  glowSetup(ctx.glow, *ctx.rng);
 }
 
-void Anim::animPixieDustGrad_Run() {
+void fxPixieDustGradRun(EffectInstance &inst, Context &ctx)
+{
+  FxState &st = inst.st;
+  int n = ctx.n;
+  int dust = (int)st.auxF;
+  float step = (float)n / kSweepSec * ctx.dtSec * ctx.speed;
 
-    if (inc > 0) {
-        for (int i=0;i<LEDS_ALL;i++) {
-            leds[i] = (i > phase) ? GetGradientColor(i, prevColorOffset, palCut) : GetGradientColor(i, curColorOffset, palCut);
-            glowForEachLed(i);
-        }
-        phase++;
-        if (phase >= 4*LEDS_ALL) {
-            phase = -DUST_LENGTH/2;
-            prevColorOffset = curColorOffset;
-            curColorOffset = (float)rngb()/256;    
-        }
-    } else {
-        for (int i=0;i<LEDS_ALL;i++) {
-            leds[i] = (i < phase) ? GetGradientColor(i, prevColorOffset, palCut) : GetGradientColor(i, curColorOffset, palCut);
-            glowForEachLed(i);
-        }
-        phase--;
-        if (phase <= -3*LEDS_ALL) {
-            phase = LEDS_ALL + DUST_LENGTH/2;
-            prevColorOffset = curColorOffset;
-            curColorOffset = rngb();    
-        }
+  if (st.inc > 0)
+  {
+    for (int i = 0; i < n; i++)
+    {
+      ctx.leds[i] = (i > st.posF) ? fxGradientColor(ctx.palette, i, st.prevOff, st.palCut, n)
+                                  : fxGradientColor(ctx.palette, i, st.curOff, st.palCut, n);
+      glowLed(ctx.glow, ctx.leds[i], i);
     }
-    glowRun();
+    st.posF += step;
+    if (st.posF >= 4.0f * (float)n)
+    {
+      st.posF = -(float)dust / 2.0f;
+      st.prevOff = st.curOff;
+      st.curOff = ctx.rng->nextByte();
+    }
+  }
+  else
+  {
+    for (int i = 0; i < n; i++)
+    {
+      ctx.leds[i] = (i < st.posF) ? fxGradientColor(ctx.palette, i, st.prevOff, st.palCut, n)
+                                  : fxGradientColor(ctx.palette, i, st.curOff, st.palCut, n);
+      glowLed(ctx.glow, ctx.leds[i], i);
+    }
+    st.posF -= step;
+    if (st.posF <= -3.0f * (float)n)
+    {
+      st.posF = (float)n + (float)dust / 2.0f;
+      st.prevOff = st.curOff;
+      st.curOff = ctx.rng->nextByte();
+    }
+  }
+  glowAdvance(ctx.glow, ctx);
 
-    applySparkleBand(leds, phase, DUST_LENGTH, sparkleColor);
-
+  applySparkleBand(ctx.leds, n, (int)st.posF, dust, Color(0xFFFFFF), *ctx.rng);
 }

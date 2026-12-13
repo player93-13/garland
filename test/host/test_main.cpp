@@ -1,9 +1,25 @@
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <initializer_list>
+#include <memory>
+#include <vector>
 #include "color.h"
 #include "palette.h"
 #include "validate.h"
+#include "anim.h"
+#include "config.h"
+
+// --- Honest stubs for Video/Calibrate host contracts (no config.cpp on host) ---
+TreeRound rounds[256] = {{10, 3, 2}};
+uint16_t rounds_count = 1;
+void LoadCalibration()
+{
+  rounds_count = 1;
+  rounds[0].r_width = 10;
+  rounds[0].r_azimuth = 3;
+  rounds[0].r_ypos = 2;
+}
 
 static bool eq(Color a, Color b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
 
@@ -158,11 +174,273 @@ static void testValidate()
   assert(clampCustomColorCount(5, -1) == 0);
 }
 
+// ---- E2: Rng, registry/factory, effect contracts (GARL-4) ----
+
+struct Sim
+{
+  Color leds[LEDS_ALL];
+  Color ledstmp[LEDS_ALL];
+  uint8_t seq[LEDS_ALL];
+  uint16_t positions[LEDS_ALL];
+  VideoFrame video;
+  Rng rng{42};
+  bool powerOff = false;
+  Context ctx;
+  EffectInstance *inst = nullptr;
+};
+
+static const int kAllIds[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 98, 99, 100, 101};
+
+static void simInit(Sim &s, int id, Palette *pal, uint32_t seed, int n = LEDS_ALL)
+{
+  memset(s.leds, 0, sizeof(s.leds));
+  memset(s.ledstmp, 0, sizeof(s.ledstmp));
+  memset(s.seq, 0, sizeof(s.seq));
+  memset(s.positions, 0, sizeof(s.positions));
+  s.video.clear();
+  // Non-black video pattern so the Video effect has something to show.
+  for (int x = 0; x < VIDEO_WIDTH; x++)
+    for (int y = 0; y < VIDEO_HEIGHT; y++)
+      s.video.set(x, y, Color((uint8_t)(10 + x * 13), (uint8_t)(20 + y * 7), (uint8_t)(30 + x + y)));
+  s.rng = Rng(seed);
+  s.powerOff = false;
+  s.inst = createEffect(id);
+  s.ctx = Context();
+  s.ctx.n = n;
+  s.ctx.leds = s.leds;
+  s.ctx.palette = pal;
+  s.ctx.rng = &s.rng;
+  s.ctx.video = &s.video;
+  s.ctx.scratch.seq = s.seq;
+  s.ctx.scratch.positions = s.positions;
+  s.ctx.scratch.ledstmp = s.ledstmp;
+  s.ctx.powerOff = &s.powerOff;
+  s.ctx.speed = s.inst->params.speed;
+  s.inst->def->setup(*s.inst, s.ctx);
+}
+
+static void simRunSeconds(Sim &s, float seconds, float dt)
+{
+  s.ctx.dtSec = dt;
+  int steps = (int)(seconds / dt + 0.5f);
+  for (int i = 0; i < steps; i++)
+  {
+    s.ctx.nowSec += dt;
+    s.inst->def->run(*s.inst, s.ctx);
+  }
+}
+
+static bool frameAllBlack(const Color *leds, int n)
+{
+  for (int i = 0; i < n; i++)
+    if (leds[i].r || leds[i].g || leds[i].b)
+      return false;
+  return true;
+}
+
+static void testRng()
+{
+  Rng a(42), b(42), c(43);
+  for (int i = 0; i < 100; i++)
+    assert(a.next() == b.next());
+  assert(Rng(42).next() != c.next());
+  // Arduino semantics [min,max)
+  Rng r(7);
+  for (int i = 0; i < 1000; i++)
+  {
+    int v = r.nextInt(3, 8);
+    assert(v >= 3 && v < 8);
+    int w = r.nextInt(5);
+    assert(w >= 0 && w < 5);
+    float f = r.nextFloat01();
+    assert(f >= 0.0f && f < 1.0f);
+  }
+  assert(Rng(1).nextInt(5, 5) == 5);
+  assert(Rng(1).nextInt(5, 2) == 5);
+}
+
+static void testRegistry()
+{
+  for (int id : kAllIds)
+  {
+    const EffectDef *def = findEffect(id);
+    assert(def != nullptr && def->id == id && def->setup && def->run);
+  }
+  // Unknown -> Off
+  assert(findEffect(9999) == offEffectDef());
+  assert(findEffect(-1) == offEffectDef());
+  assert(findEffect(55) == offEffectDef());
+  assert(offEffectDef()->id == 101);
+  assert(effectCount() == (int)(sizeof(kAllIds) / sizeof(kAllIds[0])));
+
+  // Factory resets state; a second create with the same params is clean.
+  EffectParams params;
+  params.speed = 2.0f;
+  EffectInstance *one = createEffect(1, params);
+  assert(one->def == findEffect(1) && one->params.speed == 2.0f);
+  one->st.posF = 123.0f;
+  one->st.inc = -7;
+  EffectInstance *two = createEffect(1, params);
+  assert(two == one); // single active instance pool
+  assert(two->st.posF == 0.0f && two->st.inc == 0);
+  assert(createEffect(424242)->def == offEffectDef());
+}
+
+static void testEffectContracts()
+{
+  auto sim = std::make_unique<Sim>();
+  Palette empty{0, nullptr};
+  Palette *pals[] = {&PalRainbow, &empty};
+  for (int id : kAllIds)
+  {
+    for (Palette *pal : pals)
+    {
+      std::vector<Color> first, second;
+      for (int attempt = 0; attempt < 2; attempt++)
+      {
+        simInit(*sim, id, pal, 42);
+        const EffectDef *def = sim->inst->def;
+        float dt = def->periodMs > 0 ? (float)def->periodMs / 1000.0f : 0.02f;
+        simRunSeconds(*sim, 3.0f, dt); // ASan: must not crash
+        std::vector<Color> frame(sim->leds, sim->leds + LEDS_ALL);
+        if (attempt == 0)
+          first = frame;
+        else
+          second = frame;
+      }
+      // Deterministic: same seed -> bit-identical frame.
+      assert(first.size() == second.size());
+      assert(memcmp(first.data(), second.data(), first.size() * sizeof(Color)) == 0);
+      // Builtin palette: not all black, except Off (101).
+      if (pal == &PalRainbow && id != 101)
+        assert(!frameAllBlack(first.data(), LEDS_ALL));
+    }
+  }
+}
+
+static void testPeriodIndependence()
+{
+  auto sim = std::make_unique<Sim>();
+  float posA = 0, posB = 0;
+  // PixieDust: 2 s at dt=0.01 vs dt=0.04 -> posF within 1 px.
+  simInit(*sim, 1, &PalRainbow, 42);
+  simRunSeconds(*sim, 2.0f, 0.01f);
+  posA = sim->inst->st.posF;
+  float dirA = (float)sim->inst->st.inc;
+  simInit(*sim, 1, &PalRainbow, 42);
+  simRunSeconds(*sim, 2.0f, 0.04f);
+  posB = sim->inst->st.posF;
+  assert((dirA > 0) == (sim->inst->st.inc > 0)); // same seed, same direction
+  float diff = posA > posB ? posA - posB : posB - posA;
+  assert(diff < 1.0f);
+}
+
+static void testInvariants()
+{
+  auto sim = std::make_unique<Sim>();
+
+  // Off is black.
+  simInit(*sim, 101, &PalRainbow, 42);
+  simRunSeconds(*sim, 0.5f, 0.02f);
+  assert(frameAllBlack(sim->leds, LEDS_ALL));
+
+  // Fill = palette[0].
+  simInit(*sim, ANIM_FILL_ID, &PalRainbow, 42);
+  simRunSeconds(*sim, 0.1f, 0.02f);
+  Color expect = PalRainbow.getPalColor(0);
+  for (int i = 0; i < LEDS_ALL; i++)
+    assert(eq(sim->leds[i], expect));
+
+  // Sparkr positions are a permutation after setup.
+  simInit(*sim, 3, &PalRainbow, 42);
+  {
+    std::vector<bool> seen(LEDS_ALL, false);
+    for (int i = 0; i < LEDS_ALL; i++)
+    {
+      assert(sim->positions[i] < LEDS_ALL);
+      assert(!seen[sim->positions[i]]);
+      seen[sim->positions[i]] = true;
+    }
+  }
+
+  // Spread has non-black pixels after spawns.
+  simInit(*sim, 8, &PalRainbow, 42);
+  simRunSeconds(*sim, 2.0f, 0.02f);
+  assert(!frameAllBlack(sim->leds, LEDS_ALL));
+
+  // PixieDust posF is monotonic in its direction (3 s: no wrap reset yet).
+  simInit(*sim, 1, &PalRainbow, 42);
+  {
+    sim->ctx.dtSec = 0.02f;
+    float prev = sim->inst->st.posF;
+    bool forward = sim->inst->st.inc > 0;
+    for (int i = 0; i < 150; i++)
+    {
+      sim->ctx.nowSec += 0.02f;
+      sim->inst->def->run(*sim->inst, sim->ctx);
+      float cur = sim->inst->st.posF;
+      assert(forward ? (cur >= prev) : (cur <= prev));
+      prev = cur;
+    }
+  }
+
+  // PixieDust sweep is N-independent and pinned: in sweepSec=6 s the boundary
+  // travels exactly one strip length at any N (reviewer addition, GARL-4):
+  // same fraction of the strip after the same seconds at N=100 and N=1300.
+  {
+    simInit(*sim, 1, &PalRainbow, 42, 100);
+    float start100 = sim->inst->st.posF;
+    bool fwd = sim->inst->st.inc > 0;
+    simRunSeconds(*sim, 2.0f, 0.02f);
+    float frac100 = ((sim->inst->st.posF - start100) / 100.0f) * (fwd ? 1.0f : -1.0f);
+
+    simInit(*sim, 1, &PalRainbow, 42, 1300);
+    assert((sim->inst->st.inc > 0) == fwd); // same seed -> same direction at any N
+    float start1300 = sim->inst->st.posF;
+    simRunSeconds(*sim, 2.0f, 0.02f);
+    float frac1300 = ((sim->inst->st.posF - start1300) / 1300.0f) * (fwd ? 1.0f : -1.0f);
+    assert(frac100 > 0.0f && frac100 - frac1300 < 0.01f && frac1300 - frac100 < 0.01f);
+    // Absolute pin: 2 s at sweepSec=6 travels 1/3 of the strip. Changing the
+    // coefficient must turn this red (it did not before this test existed).
+    assert(frac1300 > 0.31f && frac1300 < 0.36f);
+  }
+
+  // Palette phases stay bounded over long simulated uptime (wrap at the
+  // exact semantic period; unbounded float phase would lose precision).
+  {
+    simInit(*sim, 9, &PalRainbow, 42); // Aurora: wrap 512
+    simRunSeconds(*sim, 20.0f, 0.03f);
+    assert(sim->inst->st.phaseF >= 0.0f && sim->inst->st.phaseF < 512.0f);
+
+    simInit(*sim, 10, &PalRainbow, 42); // WarmHug: wrap 1536
+    simRunSeconds(*sim, 40.0f, 0.04f);
+    assert(sim->inst->st.phaseF >= 0.0f && sim->inst->st.phaseF < 1536.0f);
+
+    simInit(*sim, 12, &PalRainbow, 42); // Heartbeat: wrap 1280
+    simRunSeconds(*sim, 30.0f, 0.025f);
+    assert(sim->inst->st.phaseF >= 0.0f && sim->inst->st.phaseF < 1280.0f);
+  }
+
+  // VideoFrame bounds.
+  VideoFrame vf;
+  vf.clear();
+  assert(eq(vf.at(-1, 0), Color(0)));
+  assert(eq(vf.at(VIDEO_WIDTH, 0), Color(0)));
+  vf.set(1, 2, Color(0x112233));
+  assert(eq(vf.at(1, 2), Color(0x112233)));
+  vf.set(999, 999, Color(0xFFFFFF)); // must not crash (ASan)
+}
+
 int main()
 {
   testColor();
   testPalettes();
   testValidate();
+  testRng();
+  testRegistry();
+  testEffectContracts();
+  testPeriodIndependence();
+  testInvariants();
   std::printf("host tests OK\n");
   return 0;
 }

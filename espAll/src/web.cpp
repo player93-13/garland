@@ -19,7 +19,7 @@
 extern Anim anim;
 extern Palette PalCustom;
 extern Color PalCustom_[];
-extern uint8_t wallBytes[];
+extern VideoFrame videoFrame;
 extern bool wallBytesReady;
 extern bool runWallVideo;
 extern LastState State;
@@ -46,7 +46,7 @@ void WebServerSetup()
     udp.onPacket([](AsyncUDPPacket packet) {
       if (!udpPacketOk(packet.length(), VIDEO_WIDTH * VIDEO_HEIGHT * sizeof(Color)))
         return;
-      memcpy(&wallBytes, packet.data(), packet.length());
+      memcpy(&videoFrame, packet.data(), packet.length());
       wallBytesReady = true;
       });
   }
