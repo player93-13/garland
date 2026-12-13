@@ -133,6 +133,29 @@ static void testValidate()
   assert(!validRow(28, 28));
   assert(!validRow(-1, 28));
   assert(!validRow(0, 0));
+
+  // B2 hasCapacity (M4)
+  assert(hasCapacity(0, 1312));
+  assert(hasCapacity(1311, 1312));
+  assert(!hasCapacity(1312, 1312));
+  assert(!hasCapacity(99999, 1312));
+  assert(!hasCapacity(0, 0));
+
+  // B7 clampPaletteCut (M4)
+  assert(clampPaletteCut(1) == 1);
+  assert(clampPaletteCut(4) == 4);
+  assert(clampPaletteCut(0) == 1);
+  assert(clampPaletteCut(-3) == 1);
+
+  // B4 clampCustomColorCount (M4)
+  assert(clampCustomColorCount(0, 64) == 0);
+  assert(clampCustomColorCount(10, 64) == 10);
+  assert(clampCustomColorCount(64, 64) == 64);
+  assert(clampCustomColorCount(65, 64) == 64);
+  assert(clampCustomColorCount(10000, 64) == 64);
+  assert(clampCustomColorCount(-5, 64) == 0);
+  assert(clampCustomColorCount(5, 0) == 0);
+  assert(clampCustomColorCount(5, -1) == 0);
 }
 
 int main()

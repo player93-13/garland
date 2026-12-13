@@ -72,3 +72,22 @@ bool validRow(int y, int height)
 {
   return y >= 0 && y < height;
 }
+
+bool hasCapacity(size_t index, size_t count)
+{
+  return index < count;
+}
+
+int clampPaletteCut(int palCut)
+{
+  return palCut <= 0 ? 1 : palCut;
+}
+
+int clampCustomColorCount(int count, int capacity)
+{
+  if (capacity < 0)
+    capacity = 0;
+  if (count < 0)
+    return 0;
+  return count > capacity ? capacity : count;
+}

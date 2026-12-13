@@ -303,8 +303,7 @@ void applySparkleBand(Color *leds, int phase, int dustLength, Color sparkle)
 
 Color Anim::GetGradientColor(int pos, uint8_t colorOffset, int paletteCut)
 {
-  if (paletteCut <= 0)
-    paletteCut = 1;
+  paletteCut = clampPaletteCut(paletteCut); // B7
   uint8_t x = ((256 * pos / LEDS_ALL / paletteCut) + colorOffset) % 256;
 
   return palette->getPalColor(x);
