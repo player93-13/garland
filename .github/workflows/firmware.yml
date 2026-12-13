@@ -49,7 +49,7 @@ jobs:
             espAll/src/anim_off.cpp espAll/src/anim_fill.cpp espAll/src/anim_run.cpp espAll/src/anim_randcyc.cpp \
             espAll/src/anim_randcycGlow.cpp espAll/src/anim_stars.cpp espAll/src/anim_pixiedust.cpp \
             espAll/src/anim_pixiedustGrad.cpp espAll/src/anim_sparkr.cpp espAll/src/anim_sparkrGradient.cpp \
-            espAll/src/anim_spread.cpp espAll/src/anim_fly.cpp espAll/src/anim_aurora.cpp espAll/src/anim_warmhug.cpp \
+            espAll/src/anim_spread.cpp espAll/src/anim_aurora.cpp espAll/src/anim_warmhug.cpp \
             espAll/src/anim_heartbeat.cpp espAll/src/anim_snow.cpp espAll/src/anim_video.cpp espAll/src/anim_calibrate.cpp \
             test/host/test_main.cpp \
             -o /tmp/host-test && /tmp/host-test

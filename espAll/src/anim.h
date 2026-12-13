@@ -96,8 +96,8 @@ struct EffectParams
 // Field reuse per effect is documented at each setup():
 //   posF   - continuous sweep position in pixels (or palette units for Run)
 //   phaseF - continuous palette phase for Aurora/WarmHug/Heartbeat
-//   pos    - effect-specific int (Fly tail length, Heartbeat center, Snow flake count)
-//   phase  - effect-specific int (Fly tail countdown)
+//   pos    - effect-specific int (Heartbeat center, Snow flake count)
+//   phase  - effect-specific int
 //   inc    - effect-specific int speed/interval kept from the former code
 //   auxF   - one derived float (step per pixel / px-per-sec velocity)
 //   acc    - fixed-step accumulator (fractional steps carried across frames)
@@ -206,8 +206,6 @@ void fxSparkrGradSetup(EffectInstance &inst, Context &ctx);
 void fxSparkrGradRun(EffectInstance &inst, Context &ctx);
 void fxSpreadSetup(EffectInstance &inst, Context &ctx);
 void fxSpreadRun(EffectInstance &inst, Context &ctx);
-void fxFlySetup(EffectInstance &inst, Context &ctx);
-void fxFlyRun(EffectInstance &inst, Context &ctx);
 void fxAuroraSetup(EffectInstance &inst, Context &ctx);
 void fxAuroraRun(EffectInstance &inst, Context &ctx);
 void fxWarmHugSetup(EffectInstance &inst, Context &ctx);
