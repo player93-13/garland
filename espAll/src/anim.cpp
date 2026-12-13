@@ -273,10 +273,10 @@ Anim anim = Anim();
 
 void AnimSetup()
 {
-  FastLED.addLeds<APA106, PIN_ORANGE_2, GRB>(leds_FastLed, GARL + STAR, WALL);
-  FastLED.addLeds<APA106, PIN_ORANGE_1, GRB>(leds_FastLed, 0, GARL1);
-  FastLED.addLeds<APA106, PIN_BLUE_1, GRB>(leds_FastLed, GARL1, GARL2);
-  FastLED.addLeds<APA106, PIN_GREEN_1, GRB>(leds_FastLed, GARL1 + GARL2, GARL3 + STAR);
+  FastLED.addLeds<APA106, board::kPinOrange2, GRB>(leds_FastLed, board::kLedSegments[0].offset, board::kLedSegments[0].count);
+  FastLED.addLeds<APA106, board::kPinOrange1, GRB>(leds_FastLed, board::kLedSegments[1].offset, board::kLedSegments[1].count);
+  FastLED.addLeds<APA106, board::kPinBlue1, GRB>(leds_FastLed, board::kLedSegments[2].offset, board::kLedSegments[2].count);
+  FastLED.addLeds<APA106, board::kPinGreen1, GRB>(leds_FastLed, board::kLedSegments[3].offset, board::kLedSegments[3].count);
 
   //FastLED.addLeds<APA106, PIN_BROWN_1>(leds_FastLed, GARL, STAR);
   
