@@ -13,9 +13,8 @@ Palette PalCustom = { 1, PalCustom_ };
 Color *leds;
 CRGB leds_FastLed[LEDS_ALL];
 
-//video
-uint8_t wallBytes[VIDEO_WIDTH * VIDEO_HEIGHT * sizeof(Color)];
-Color (*matrix)[VIDEO_WIDTH][VIDEO_HEIGHT] = (Color (*)[VIDEO_WIDTH][VIDEO_HEIGHT]) wallBytes;
+//video (E2: typed frame instead of a cast over wallBytes)
+VideoFrame videoFrame;
 bool wallBytesReady = false;
 bool runWallVideo = false;
 
@@ -26,17 +25,30 @@ Palette * pals[PALS] = {&PalRgb, &PalRainbow, &PalRainbowStripe, &PalParty, &Pal
 
 Anim::Anim()
 {
+  leds = leds1;
   nextms = millis();
-}
-
-void Anim::setPeriod(byte period) {
-  this->period = period;
+  lastms = nextms;
+  ctx.n = LEDS_ALL;
+  ctx.leds = leds;
+  ctx.palette = nullptr;
+  ctx.rng = &rng;
+  ctx.video = &videoFrame;
+  ctx.scratch.seq = seq;
+  ctx.scratch.positions = positions;
+  ctx.scratch.ledstmp = ledstmp;
+  ctx.powerOff = &off;
 }
 
 void Anim::setPalette(Palette * pal) {
   this->palette = pal;
-  if (setUpOnPalChange) {
-    setUp();
+  ctx.palette = pal;
+  // Formerly setUpOnPalChange was true for every effect: a palette change
+  // re-runs setup. needsSetup makes the setAnim->setPalette->doSetUp order
+  // irrelevant (setup runs exactly once for that sequence).
+  if (inst != nullptr) {
+    performSetup();
+  } else {
+    needsSetup = true;
   }
 }
 
@@ -54,9 +66,10 @@ bool Anim::run()
   else {
     digitalWrite(PIN_PS_ON, LOW);
   }
-  
+
   // B9: one captured now; all deadline comparisons via signed wrap-safe diff.
   unsigned long now = millis();
+  uint16_t period = inst != nullptr ? inst->def->periodMs : 20;
   if ((int32_t)(uint32_t)(now - nextms) < 0 || off || (runWallVideo && !wallBytesReady)) {
     return false;
   }
@@ -72,9 +85,25 @@ bool Anim::run()
   }
   frames++;
 
-  if (runImpl != NULL)
+  if (inst != nullptr)
   {
-    (this->*runImpl)();
+    if (needsSetup) {
+      performSetup();
+    }
+    unsigned long dtMs = now - lastms;
+    lastms = now;
+    ctx.nowSec = (float)now / 1000.0f;
+    // Clamp dt: after a long pause (e.g. Off power-down) the first frame must
+    // not jump effects by hours of accumulated steps.
+    unsigned long dtClamped = dtMs > 100 ? 100 : dtMs;
+    ctx.dtSec = dtClamped > 0 ? (float)dtClamped / 1000.0f : (float)period / 1000.0f;
+    ctx.speed = inst->params.speed;
+    ctx.leds = leds;
+    if (inst->def->run != nullptr) {
+      inst->def->run(*inst, ctx);
+    }
+    // Off effect signals via ctx.powerOff: this frame still renders (as
+    // before); the next run() call returns early with PIN_PS_ON HIGH.
   }
 
   if (runWallVideo) {
@@ -113,13 +142,13 @@ bool Anim::run()
       leds_FastLed[i] = CRGB(c.r, c.g, c.b);
     }
   }
-  
+
   FastLED.show();
 
   return true;
 }
 
-void Anim::setUp()
+void Anim::performSetup()
 {
   transms = millis() + TRANSITION_MS;
 
@@ -129,184 +158,30 @@ void Anim::setUp()
   } else {
     leds = leds1;
   }
+  ctx.leds = leds;
+  ctx.nowSec = (float)millis() / 1000.0f;
+  ctx.speed = inst != nullptr ? inst->params.speed : 1.0f;
+  ctx.palette = palette;
 
-  if (setUpImpl != NULL) {
-    (this->*setUpImpl)();
+  if (inst != nullptr && inst->def->setup != nullptr) {
+    inst->def->setup(*inst, ctx);
   }
+  needsSetup = false;
 }
 
 void Anim::doSetUp()
 {
-  if (!setUpOnPalChange) {
-    setUp();
+  if (needsSetup) {
+    performSetup();
   }
 }
 
 void Anim::setAnim(byte animInd)
 {
   off = false;
-  runWallVideo = false;
-
-  switch (animInd) {
-    case 0:
-      setUpImpl = &Anim::animRun_SetUp;
-      runImpl = &Anim::animRun_Run;
-      setUpOnPalChange = true;
-      break;
-    case 1:
-      setUpImpl = &Anim::animPixieDust_SetUp;
-      runImpl = &Anim::animPixieDust_Run;
-      setUpOnPalChange = true;
-      break;
-    case 2:
-      setUpImpl = &Anim::animPixieDustGrad_SetUp;
-      runImpl = &Anim::animPixieDustGrad_Run;
-      setUpOnPalChange = true;
-      break;
-    case 3:
-      setUpImpl = &Anim::animSparkr_SetUp;
-      runImpl = &Anim::animSparkr_Run;
-      setUpOnPalChange = true;
-      break;
-    case 4:
-      setUpImpl = &Anim::animSparkrGrad_SetUp;
-      runImpl = &Anim::animSparkrGrad_Run;
-      setUpOnPalChange = true;
-      break;
-    case 5:
-      setUpImpl = &Anim::animRandCyc_SetUp;
-      runImpl = &Anim::animRandCyc_Run;
-      setUpOnPalChange = true;
-      break;
-    case 6:
-      setUpImpl = &Anim::animRandCycGlow_SetUp;
-      runImpl = &Anim::animRandCycGlow_Run;
-      setUpOnPalChange = true;
-      break;
-    case 7:
-      setUpImpl = &Anim::animStars_SetUp;
-      runImpl = &Anim::animStars_Run;
-      setUpOnPalChange = true;
-      break;
-    case 8:
-      setUpImpl = &Anim::animSpread_SetUp;
-      runImpl = &Anim::animSpread_Run;
-      setUpOnPalChange = true;
-      break;
-    case 9:
-      setUpImpl = &Anim::animAurora_SetUp;
-      runImpl = &Anim::animAurora_Run;
-      setUpOnPalChange = true;
-      break;
-    case 10:
-      setUpImpl = &Anim::animWarmHug_SetUp;
-      runImpl = &Anim::animWarmHug_Run;
-      setUpOnPalChange = true;
-      break;
-    case 11:
-      setUpImpl = &Anim::animFallingSnow_SetUp;
-      runImpl = &Anim::animFallingSnow_Run;
-      setUpOnPalChange = true;
-      break;
-    case 12:
-      setUpImpl = &Anim::animHeartbeat_SetUp;
-      runImpl = &Anim::animHeartbeat_Run;
-      setUpOnPalChange = true;
-      break;
-    case ANIM_FILL_ID:
-      setUpImpl = &Anim::animFill_SetUp;
-      runImpl = &Anim::animFill_Run;
-      setUpOnPalChange = true;
-      break;
-    case ANIM_VIDEO_ID:
-      setUpImpl = &Anim::animVideo_SetUp;
-      runImpl = &Anim::animVideo_Run;
-      setUpOnPalChange = true;
-      runWallVideo = true;
-      break;
-    case ANIM_CALIBRATE_ID:
-      setUpImpl = &Anim::animCalibrate_SetUp;
-      runImpl = &Anim::animCalibrate_Run;
-      setUpOnPalChange = true;
-      break;
-    default:
-      setUpImpl = &Anim::animOff_SetUp;
-      runImpl = &Anim::animOff_Run;
-      setUpOnPalChange = true;
-      break;
-  }
-}
-
-Color Anim::getMatrix(int i, int j)
-{
-  if (!validRow(i, VIDEO_WIDTH) || !validRow(j, VIDEO_HEIGHT))
-    return Color(0);
-  return (*matrix)[i][j];
-}
-
-void Anim::setMatrix(Color c, int i, int j)
-{
-  if (!validRow(i, VIDEO_WIDTH) || !validRow(j, VIDEO_HEIGHT))
-    return;
-  (*matrix)[i][j] = c;
-}
-
-unsigned int rng() {
-  static unsigned int y = 0;
-  y += micros(); // seeded with changing number
-  y ^= y << 2; y ^= y >> 7; y ^= y << 7;
-  return (y);
-}
-
-byte rngb() {
-  return (byte)rng();
-}
-
-void fxInitPositions(uint16_t *positions)
-{
-    for (int i=0; i<LEDS_ALL; i++) {
-        positions[i] = i;
-    }
-}
-
-void fxShufflePositions(uint16_t *positions)
-{
-    for (int i=0; i<LEDS_ALL; i++) {
-        uint16_t ind = (uint16_t)(rngb() * LEDS_ALL / 256);
-        if (ind != i) {
-            uint16_t tmp = positions[ind];
-            positions[ind] = positions[i];
-            positions[i] = tmp;
-        }
-    }
-}
-
-void applySparkleBand(Color *leds, int phase, int dustLength, Color sparkle)
-{
-    for (int k = phase - dustLength / 2; k < (phase + dustLength / 2); k++)
-    {
-        if (k >= 0 && k < LEDS_ALL)
-        {
-            int mix = abs(k - phase) * 255 / dustLength + random(-100, 100);
-            if (mix < 0)
-            {
-                mix = 0;
-            }
-            else if (mix > 255)
-            {
-                mix = 255;
-            }
-            leds[k] = sparkle.interpolate(leds[k], mix);
-        }
-    }
-}
-
-Color Anim::GetGradientColor(int pos, uint8_t colorOffset, int paletteCut)
-{
-  paletteCut = clampPaletteCut(paletteCut); // B7
-  uint8_t x = ((256 * pos / LEDS_ALL / paletteCut) + colorOffset) % 256;
-
-  return palette->getPalColor(x);
+  inst = createEffect(animInd); // unknown id -> Off def (registry)
+  runWallVideo = inst->def->isVideoWall;
+  needsSetup = true;
 }
 
 Anim anim = Anim();
@@ -318,13 +193,10 @@ void AnimSetup()
   FastLED.addLeds<APA106, board::kPinBlue1, GRB>(leds_FastLed, board::kLedSegments[2].offset, board::kLedSegments[2].count);
   FastLED.addLeds<APA106, board::kPinGreen1, GRB>(leds_FastLed, board::kLedSegments[3].offset, board::kLedSegments[3].count);
 
-  //FastLED.addLeds<APA106, PIN_BROWN_1>(leds_FastLed, GARL, STAR);
-  
   LoadConfig();
   static const int kKnownAnimIds[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 98, 99, 100, 101};
-  anim.setAnim(clampAnimId(State.animId, kKnownAnimIds, 17, 101));
+  anim.setAnim((byte)clampAnimId(State.animId, kKnownAnimIds, 17, 101));
   anim.setPaletteById(resolvePaletteIndex(State.palId, PALS, PALCUSTOM_ID));
-  anim.setPeriod(20);
   anim.doSetUp();
 }
 

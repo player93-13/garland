@@ -1,5 +1,7 @@
 #pragma once
 #include "palette.h"
+#include "rng.h"
+#include "validate.h"
 #include "board/Board.h"
 
 // Transitional aliases mapping the former macros to board constants (E1 freeze).
@@ -42,6 +44,183 @@
 // probability of spark when in idle plase
 #define SPARK_PROB 3
 
+// ---- E2 types (docs/REFACTORING_PLAN.md §8.2) ----
+
+// Video wall frame. Replaces the old cast pointer over wallBytes.
+// px[x][y], x in [0,VIDEO_WIDTH), y in [0,VIDEO_HEIGHT).
+struct VideoFrame
+{
+  Color px[VIDEO_WIDTH][VIDEO_HEIGHT];
+
+  void clear()
+  {
+    for (int i = 0; i < VIDEO_WIDTH; i++)
+      for (int j = 0; j < VIDEO_HEIGHT; j++)
+        px[i][j] = Color(0);
+  }
+  Color at(int x, int y) const // black when out of bounds
+  {
+    if (!validRow(x, VIDEO_WIDTH) || !validRow(y, VIDEO_HEIGHT))
+      return Color(0);
+    return px[x][y];
+  }
+  void set(int x, int y, Color c) // no-op when out of bounds
+  {
+    if (!validRow(x, VIDEO_WIDTH) || !validRow(y, VIDEO_HEIGHT))
+      return;
+    px[x][y] = c;
+  }
+};
+
+// The single video frame buffer (owned by the engine, anim.cpp).
+extern VideoFrame videoFrame;
+extern bool wallBytesReady;
+extern bool runWallVideo;
+
+// Brightness "glow" animation (BrA), formerly Anim::bra* fields/methods.
+// Phase is in units/second (§8.6); spatial frequency stays per pixel as before.
+struct Glow
+{
+  float phase = 0.0f;       // 0..256, advanced by phasePerSec
+  float phasePerSec = 250.0f; // former braPhaseSpd 3..7 per 20 ms frame -> 150..350/s
+  int freq = 80;            // former braFreq, per pixel (40..119)
+};
+
+struct EffectParams
+{
+  float speed = 1.0f; // multiplier, 0.25..4 (clamped by callers/validation later)
+};
+
+// Scalar state of the single active effect instance. No arrays here:
+// seq/positions/ledstmp stay scratch buffers owned by the engine (§8.2 BSS budget).
+// Field reuse per effect is documented at each setup():
+//   posF   - continuous sweep position in pixels (or palette units for Run)
+//   phaseF - continuous palette phase for Aurora/WarmHug/Heartbeat
+//   pos    - effect-specific int (Fly tail length, Heartbeat center, Snow flake count)
+//   phase  - effect-specific int (Fly tail countdown)
+//   inc    - effect-specific int speed/interval kept from the former code
+//   auxF   - one derived float (step per pixel / px-per-sec velocity)
+//   acc    - fixed-step accumulator (fractional steps carried across frames)
+//   spawnAcc - spawn-rate accumulator (events/second * dt)
+//   timer  - seconds since setup / last toggle
+struct FxState
+{
+  float posF = 0.0f;
+  float phaseF = 0.0f;
+  int32_t pos = 0;
+  int32_t phase = 0;
+  int32_t inc = 0;
+  int32_t palCut = 1;
+  float auxF = 0.0f;
+  float acc = 0.0f;
+  float spawnAcc = 0.0f;
+  float timer = 0.0f;
+  Color curColor{};
+  Color prevColor{};
+  uint8_t curOff = 127;
+  uint8_t prevOff = 0;
+  float startSec = 0.0f;
+};
+
+struct Context; // below
+
+struct EffectDef
+{
+  int id;
+  const char *name;
+  uint16_t periodMs; // engine frame cadence, NOT effect speed (§8.2)
+  bool isVideoWall;
+  void (*setup)(struct EffectInstance &, Context &);
+  void (*run)(struct EffectInstance &, Context &);
+};
+
+struct EffectInstance
+{
+  const EffectDef *def = nullptr;
+  EffectParams params;
+  FxState st;
+};
+
+// Scratch buffers owned by the engine (or by host tests). Effects must not
+// allocate their own per-effect arrays (BSS budget, §8.2).
+struct Scratch
+{
+  uint8_t *seq = nullptr;
+  uint16_t *positions = nullptr;
+  Color *ledstmp = nullptr;
+};
+
+struct Context
+{
+  float nowSec = 0.0f;
+  float dtSec = 0.02f;
+  float speed = 1.0f; // copy of active instance params.speed, kept in sync by engine
+  int n = LEDS_ALL;
+  Color *leds = nullptr;
+  Palette *palette = nullptr;
+  Rng *rng = nullptr;
+  VideoFrame *video = nullptr;
+  Scratch scratch;
+  Glow glow;
+  bool *powerOff = nullptr; // Off effect signals the engine through FxState+this
+};
+
+// Glow free functions (animGlow.cpp). glowAdvance must be called once per frame.
+void glowSetup(Glow &glow, Rng &rng);
+void glowLed(Glow &glow, Color &color, int i);
+void glowApplyLed(Glow &glow, Color *leds, int i); // glowLed on leds[i]
+void glowAdvance(Glow &glow, const Context &ctx);
+
+// Registry + factory (effects_registry.cpp; no FastLED/engine dependency).
+const EffectDef *findEffect(int id); // unknown id -> Off def
+EffectInstance *createEffect(int id, const EffectParams &params = EffectParams());
+int effectCount();
+const EffectDef *offEffectDef();
+
+// Shared free helpers for effects (fx_helpers.cpp).
+void fxInitPositions(uint16_t *positions, int n);
+void fxShufflePositions(uint16_t *positions, int n, Rng &rng);
+void applySparkleBand(Color *leds, int n, int phase, int dustLength, Color sparkle, Rng &rng);
+Color fxGradientColor(Palette *palette, int pos, uint8_t colorOffset, int paletteCut, int n);
+
+// Effect setup/run entry points (one pair per registered effect).
+void fxOffSetup(EffectInstance &inst, Context &ctx);
+void fxOffRun(EffectInstance &inst, Context &ctx);
+void fxFillSetup(EffectInstance &inst, Context &ctx);
+void fxFillRun(EffectInstance &inst, Context &ctx);
+void fxRunSetup(EffectInstance &inst, Context &ctx);
+void fxRunRun(EffectInstance &inst, Context &ctx);
+void fxRandCycSetup(EffectInstance &inst, Context &ctx);
+void fxRandCycRun(EffectInstance &inst, Context &ctx);
+void fxRandCycGlowSetup(EffectInstance &inst, Context &ctx);
+void fxRandCycGlowRun(EffectInstance &inst, Context &ctx);
+void fxStarsSetup(EffectInstance &inst, Context &ctx);
+void fxStarsRun(EffectInstance &inst, Context &ctx);
+void fxPixieDustSetup(EffectInstance &inst, Context &ctx);
+void fxPixieDustRun(EffectInstance &inst, Context &ctx);
+void fxPixieDustGradSetup(EffectInstance &inst, Context &ctx);
+void fxPixieDustGradRun(EffectInstance &inst, Context &ctx);
+void fxSparkrSetup(EffectInstance &inst, Context &ctx);
+void fxSparkrRun(EffectInstance &inst, Context &ctx);
+void fxSparkrGradSetup(EffectInstance &inst, Context &ctx);
+void fxSparkrGradRun(EffectInstance &inst, Context &ctx);
+void fxSpreadSetup(EffectInstance &inst, Context &ctx);
+void fxSpreadRun(EffectInstance &inst, Context &ctx);
+void fxFlySetup(EffectInstance &inst, Context &ctx);
+void fxFlyRun(EffectInstance &inst, Context &ctx);
+void fxAuroraSetup(EffectInstance &inst, Context &ctx);
+void fxAuroraRun(EffectInstance &inst, Context &ctx);
+void fxWarmHugSetup(EffectInstance &inst, Context &ctx);
+void fxWarmHugRun(EffectInstance &inst, Context &ctx);
+void fxHeartbeatSetup(EffectInstance &inst, Context &ctx);
+void fxHeartbeatRun(EffectInstance &inst, Context &ctx);
+void fxSnowSetup(EffectInstance &inst, Context &ctx);
+void fxSnowRun(EffectInstance &inst, Context &ctx);
+void fxVideoSetup(EffectInstance &inst, Context &ctx);
+void fxVideoRun(EffectInstance &inst, Context &ctx);
+void fxCalibrateSetup(EffectInstance &inst, Context &ctx);
+void fxCalibrateRun(EffectInstance &inst, Context &ctx);
+
 class Anim
 {
 
@@ -52,130 +231,43 @@ private:
   // auxiliary colors array
   static Color ledstmp[LEDS_ALL];
 
-  // length of animation timeslot (period)
-  byte period;
   // array of Color to work with
   Color *leds;
-  Palette *palette;
+  Palette *palette = nullptr;
 
   // millis for next timeslot
   unsigned long nextms;
   // millis to transition end
   unsigned long transms;
+  // millis of the previous executed frame (for dtSec)
+  unsigned long lastms = 0;
 
-  int phase;
-  int pos;
-  int inc;
-  int palCut;
+  bool off = false;
 
-  bool off;
-
-  // whether to call SetUp on palette change
-  //(some animations require full transition with fade, otherwise the colors would change in a step, some not)
-  bool setUpOnPalChange;
-
-  Color curColor = Color(0);
-  Color prevColor = Color(0);
-  uint8_t curColorOffset = 127;
-  uint8_t prevColorOffset = 0;
-
-  Color sparkleColor = Color(0xFFFFFF);
+  // Set by setAnim(); consumed by the next setPalette()/doSetUp() exactly once.
+  bool needsSetup = false;
 
   static byte seq[LEDS_ALL];
   static uint16_t positions[LEDS_ALL];
 
-  // brigthness animation (BrA) current initial phase
-  byte braPhase;
-  // braPhase change speed
-  byte braPhaseSpd = 5;
-  // BrA frequency (spatial)
-  byte braFreq = 150;
+  Rng rng;
+  EffectInstance *inst = nullptr;
+  Context ctx;
 
-  // glow animation setup
-  void glowSetUp();
-
-  // glow animation - must be called for each LED after it's BASIC color is set
-  // note this overwrites the LED color, so the glow assumes that color will be stored elsewhere (not in leds[])
-  // or computed each time regardless previous leds[] value
-  void glowForEachLed(int i);
-
-  // glow animation - must be called at the end of each animaton run
-  void glowRun();
-
-  void setUp();
-
-  // run and setup handlers
-  void (Anim::*runImpl)();
-  void (Anim::*setUpImpl)();
-
-  // animation implementations
-  void animRun_SetUp();
-  void animRun_Run();
-
-  void animPixieDust_SetUp();
-  void animPixieDust_Run();
-
-  void animPixieDustGrad_SetUp();
-  void animPixieDustGrad_Run();
-
-  void animSparkr_SetUp();
-  void animSparkr_Run();
-
-  void animSparkrGrad_SetUp();
-  void animSparkrGrad_Run();
-
-  void animRandCyc_SetUp();
-  void animRandCyc_Run();
-
-  void animRandCycGlow_SetUp();
-  void animRandCycGlow_Run();
-
-  void animStars_SetUp();
-  void animStars_Run();
-
-  void animSpread_SetUp();
-  void animSpread_Run();
-
-  void animFly_SetUp();
-  void animFly_Run();
-
-  void animAurora_SetUp();
-  void animAurora_Run();
-
-  void animWarmHug_SetUp();
-  void animWarmHug_Run();
-
-  void animFallingSnow_SetUp();
-  void animFallingSnow_Run();
-
-  void animHeartbeat_SetUp();
-  void animHeartbeat_Run();
-
-  void animOff_SetUp();
-  void animOff_Run();
-
-  void animFill_SetUp();
-  void animFill_Run();
-
-  void animVideo_SetUp();
-  void animVideo_Run();
-
-  void animCalibrate_SetUp();
-  void animCalibrate_Run();
-
-  Color GetGradientColor(int pos, uint8_t colorOffset, int paletteCut);
+  void performSetup();
 
 public:
   Anim();
-  void setPeriod(byte period);
   void setPalette(Palette *pal);
   void setPaletteById(int id);
   void setAnim(byte animInd);
   bool run(); // returns true if actual change has completed, or false if it's dummy call (previous call was too recent in time)
   void doSetUp();
 
-  Color getMatrix(int i, int j);
-  void setMatrix(Color c, int i, int j);
+  // Thin wrappers over videoFrame (wall access goes through VideoFrame::at/set).
+  Color getMatrix(int i, int j) { return videoFrame.at(i, j); }
+  void setMatrix(Color c, int i, int j) { videoFrame.set(i, j, c); }
+
   void showWallFrame()
   {
     int k = WALL_OFFSET;
@@ -185,7 +277,7 @@ public:
       {
         for (int j = 5; j < VIDEO_HEIGHT - 1; j++)
         {
-          leds[k++] = getMatrix(i, j);
+          leds[k++] = videoFrame.at(i, j);
           if(k > LEDS_ALL - 1) break;
         }
       }
@@ -193,7 +285,7 @@ public:
       {
         for (int j = VIDEO_HEIGHT - 1; j >= 0; j--)
         {
-          leds[k++] = getMatrix(i, j);
+          leds[k++] = videoFrame.at(i, j);
           if(k > LEDS_ALL - 1) break;
         }
       }
@@ -201,13 +293,4 @@ public:
   }
 };
 
-unsigned int rng();
-
-byte rngb();
-
 void AnimSetup();
-
-// Shared free helpers for effects (E1 dedup; bodies in anim.cpp).
-void fxInitPositions(uint16_t *positions);
-void fxShufflePositions(uint16_t *positions);
-void applySparkleBand(Color *leds, int phase, int dustLength, Color sparkle);
