@@ -1,0 +1,74 @@
+#include "validate.h"
+
+bool udpPacketOk(size_t len, size_t maxLen)
+{
+  return len <= maxLen;
+}
+
+int clampPaletteIndex(int id, int paletteCount)
+{
+  if (paletteCount <= 0 || id < 0 || id >= paletteCount)
+    return 0;
+  return id;
+}
+
+int resolvePaletteIndex(int id, int paletteCount, int customId)
+{
+  if (id > 100)
+    return clampPaletteIndex(customId, paletteCount);
+  return clampPaletteIndex(id, paletteCount);
+}
+
+int clampAnimId(int id, const int *knownIds, size_t knownCount, int fallback)
+{
+  if (knownIds != nullptr)
+  {
+    for (size_t i = 0; i < knownCount; i++)
+    {
+      if (knownIds[i] == id)
+        return id;
+    }
+  }
+  return fallback;
+}
+
+uint16_t clampRoundsCount(size_t size)
+{
+  return size > 256 ? 256 : (uint16_t)size;
+}
+
+namespace
+{
+int hexVal(uint8_t c)
+{
+  if (c >= '0' && c <= '9')
+    return c - '0';
+  if (c >= 'A' && c <= 'F')
+    return c - 'A' + 10;
+  if (c >= 'a' && c <= 'f')
+    return c - 'a' + 10;
+  return -1;
+}
+}
+
+bool parseWsColor(const uint8_t *data, size_t len, Color &out)
+{
+  if (data == nullptr || len < 7 || data[0] != 'C')
+    return false;
+  int v[6];
+  for (int i = 0; i < 6; i++)
+  {
+    v[i] = hexVal(data[1 + i]);
+    if (v[i] < 0)
+      return false;
+  }
+  out = Color((uint8_t)(v[0] * 16 + v[1]),
+              (uint8_t)(v[2] * 16 + v[3]),
+              (uint8_t)(v[4] * 16 + v[5]));
+  return true;
+}
+
+bool validRow(int y, int height)
+{
+  return y >= 0 && y < height;
+}
