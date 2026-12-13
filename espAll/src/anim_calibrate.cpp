@@ -3,7 +3,7 @@
 
 extern uint8_t wallBytes[];
 extern TreeRound rounds[];
-extern uint8_t rounds_count;
+extern uint16_t rounds_count;
 Color colrs[3] = {Color(0x800000), Color(0x000080), Color(0x008000)};
 
 void Anim::animCalibrate_SetUp()
@@ -21,9 +21,9 @@ void Anim::animCalibrate_Run()
     Color c = colrs[i % 3];
     for (size_t j = 0; j < rounds[i].r_width; j++)
     {
-      leds[index++] = j == rounds[i].r_azimuth ? Color(0xFFFFFF) : c;
-      if (i > LEDS_ALL - 1)
+      if (index >= LEDS_ALL)
         break;
+      leds[index++] = j == rounds[i].r_azimuth ? Color(0xFFFFFF) : c;
     }
 
     int y = rounds[i].r_ypos;
@@ -35,7 +35,7 @@ void Anim::animCalibrate_Run()
       }
     }
 
-    if (i > LEDS_ALL - 1)
+    if (index >= LEDS_ALL)
       break;
   }
 

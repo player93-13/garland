@@ -12,6 +12,7 @@
 #include "palette.h"
 #include "anim.h"
 #include "config.h"
+#include "validate.h"
 
 #define JSONpalFile "/pallete.json"
 
@@ -23,7 +24,7 @@ extern bool wallBytesReady;
 extern bool runWallVideo;
 extern LastState State;
 extern TreeRound rounds[];
-extern uint8_t rounds_count;
+extern uint16_t rounds_count;
 
 AsyncWebServer server(80); // Create a webserver object that listens for HTTP request on port 80
 AsyncWebSocket ws("/ws");
@@ -37,12 +38,14 @@ void handleCalibrateBody(AsyncWebServerRequest *request, uint8_t *data, size_t l
 void addNePalToFile(long id, String palName, String colors);
 void deletePal(int id);
 void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType type, void *arg, uint8_t *data, size_t len);
-void wsRunColor(uint8_t *payload);
+void wsRunColor(Color c);
 
 void WebServerSetup()
 {
   if (udp.listen(3265)) { // прием видеокадра
     udp.onPacket([](AsyncUDPPacket packet) {
+      if (!udpPacketOk(packet.length(), VIDEO_WIDTH * VIDEO_HEIGHT * sizeof(Color)))
+        return;
       memcpy(&wallBytes, packet.data(), packet.length());
       wallBytesReady = true;
       });
@@ -97,31 +100,18 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
     {
       if (info->opcode == WS_TEXT)
       {
-        data[len] = 0;
-        if (data[0] = 'C')
+        Color _c;
+        if (parseWsColor(data, len, _c))
         {
-          wsRunColor(data);
+          wsRunColor(_c);
         }
       }
     }
   }
 }
 
-void wsRunColor(uint8_t *payload)
+void wsRunColor(Color _c)
 {
-  char str[6];
-  for (int i = 0; i < 6; i++)
-  {
-    str[i] = payload[i + 1];
-  }
-  byte color[3];
-  hex2bin(str, color);
-
-  Color _c;
-  _c.r = color[0];
-  _c.g = color[1];
-  _c.b = color[2];
-
   PalCustom.numColors = 1;
   PalCustom_[0] = _c;
 
@@ -134,13 +124,15 @@ void loadCustomPal(int pId)
   File _f = LittleFS.open(JSONpalFile, "r");
   JsonDocument _doc;
   DeserializationError _error = deserializeJson(_doc, _f);
-#ifdef DEBUG
   if (_error) {
+#ifdef DEBUG
     Serial.print(F("deserializeJson() failed: "));
     Serial.println(_error.c_str());
+#endif
+    PalCustom.numColors = 0; // B16 guard yields black instead of a stale palette
+    _f.close();
     return;
   }
-#endif
   int pindex = -1;
   for (int i = 0; i < _doc.size(); i++)
   {
@@ -151,18 +143,29 @@ void loadCustomPal(int pId)
       break;
     }
   }
+  if (pindex == -1)
+  {
+    PalCustom.numColors = 0; // B16 guard yields black instead of a stale palette
+    _f.close();
+    return;
+  }
 
-  byte leng = (byte)(_doc[pindex]["colors"].size());
+  int leng = _doc[pindex]["colors"].size();
+  if (leng > 64)
+    leng = 64;
+  if (leng < 0)
+    leng = 0;
   PalCustom.numColors = leng;
   for (int j = 0; j < leng; j++)
   {
-    char str[6];
+    char str[7];
     for (int i = 0; i < 6; i++)
     {
       String temp = _doc[pindex]["colors"][j];
       str[i] = temp[i];
     }
-    byte color[3];
+    str[6] = '\0';
+    byte color[3] = {0, 0, 0}; // short/non-string entries stay deterministic black
     hex2bin(str, color);
 
     Color _c;
@@ -181,6 +184,8 @@ void handleSendCommand(AsyncWebServerRequest *request)
   {
     int aId = request->getParam("b1", true)->value().toInt();
     int pId = request->getParam("b2", true)->value().toInt();
+    if (aId < 0 || aId > 101)
+      aId = 101; // avoid (byte) truncation in setAnim wrapping to a valid anim
 
     State.animId = aId;
     State.palId = pId;
@@ -253,9 +258,12 @@ void handleCalibrate(AsyncWebServerRequest *request)
 void handleCalibrateBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total)
 {
   JsonDocument _doc;
-  deserializeJson(_doc, data);
-  rounds_count = _doc.size();
-  for (int i = 0; i < _doc.size(); i++)
+  if (deserializeJson(_doc, data)) {
+    request->send(400); // keep previous rounds/calibration on corrupt body (B15)
+    return;
+  }
+  rounds_count = clampRoundsCount(_doc.size());
+  for (int i = 0; i < rounds_count; i++)
   {
     rounds[i].r_width = _doc[i]["r_width"];
     rounds[i].r_azimuth = _doc[i]["r_azimuth"];
@@ -279,13 +287,14 @@ void addNePalToFile(long id, String palName, String colors)
 
   JsonDocument _doc;
   DeserializationError _error = deserializeJson(_doc, _f);
-#ifdef DEBUG
   if (_error) {
+#ifdef DEBUG
     Serial.print(F("deserializeJson() failed: "));
     Serial.println(_error.c_str());
+#endif
+    _f.close();
     return;
   }
-#endif
 
   JsonDocument _newP;
   _newP["id"] = id;
@@ -315,13 +324,14 @@ void deletePal(int id)
 
   JsonDocument _doc;
   DeserializationError _error = deserializeJson(_doc, _f);
-#ifdef DEBUG
   if (_error) {
+#ifdef DEBUG
     Serial.print(F("deserializeJson() failed: "));
     Serial.println(_error.c_str());
+#endif
+    _f.close();
     return;
   }
-#endif
 
   for (int i = 0; i < _doc.size(); i++)
   {

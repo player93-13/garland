@@ -47,13 +47,13 @@ static Point Star[STAR] =
         Point(0, 4)};
 
 extern TreeRound rounds[];
-extern uint8_t rounds_count;
+extern uint16_t rounds_count;
 
 void TreeCalibrate()
 {
   int offset = 0;
   uint16_t k = (VIDEO_WIDTH / GARL_WALL_K) - 1;
-  for (uint8_t i = 0; i < rounds_count; i++)
+  for (uint16_t i = 0; i < rounds_count; i++)
   {
     uint16_t width = rounds[i].r_width;
     uint16_t azimuth = rounds[i].r_azimuth;

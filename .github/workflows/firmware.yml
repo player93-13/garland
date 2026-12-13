@@ -1,0 +1,54 @@
+name: firmware
+
+on:
+  push:
+    branches: [master, 'refactor/*']
+  pull_request:
+    branches: [master, 'refactor/*']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: ${{ runner.os }}-pio-${{ hashFiles('espAll/platformio.ini') }}
+          restore-keys: |
+            ${{ runner.os }}-pio-
+
+      - name: Install PlatformIO
+        run: pip install platformio
+
+      - name: Build firmware (both boards)
+        working-directory: espAll
+        run: pio run -e wemos_d1_mini32 -e esp32s2
+
+      # NOTE: partition table custom_ota.csv declares the data partition
+      # as "spiffs" while platformio.ini sets board_build.filesystem=littlefs.
+      # buildfs here verifies data/ fits the partition; aligning the
+      # subtype is tracked separately (see REFACTORING_PLAN §8.3).
+      - name: Build filesystem image
+        working-directory: espAll
+        run: pio run -e wemos_d1_mini32 -t buildfs
+
+      - name: Host tests
+        run: |
+          g++ -std=c++17 -fsanitize=address,undefined -Itest/host/shim -IespAll/src \
+            espAll/src/palette.cpp espAll/src/validate.cpp test/host/test_main.cpp \
+            -o /tmp/host-test && /tmp/host-test
+
+      - name: Upload firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firmware-wemos_d1_mini32
+          path: espAll/.pio/build/wemos_d1_mini32/firmware.bin
