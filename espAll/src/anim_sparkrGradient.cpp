@@ -1,38 +1,62 @@
 #include "anim.h"
 
-void Anim::animSparkrGrad_SetUp() {
-    glowSetUp();
-    phase = 0;
-    curColorOffset = 127;
-    prevColorOffset = 0;
-    palCut = random(1,4);
-    fxInitPositions(positions);
-    fxShufflePositions(positions);
+// §8.6: sweepSec=6 + holdSec=6, head = 2/300 of N (as Sparkr).
+// NOTE: unlike Sparkr, the head here DID get glow in the former code; preserved.
+static const float kSweepSec = 6.0f;
+static const float kHeadFrac = 2.0f / 300.0f;
+
+void fxSparkrGradSetup(EffectInstance &inst, Context &ctx)
+{
+  FxState &st = inst.st;
+  st.startSec = ctx.nowSec;
+  st.posF = 0.0f;
+  st.spawnAcc = 0.0f;
+  st.curOff = 127;
+  st.prevOff = 0;
+  st.palCut = ctx.rng->nextInt(1, 4);
+  fxInitPositions(ctx.scratch.positions, ctx.n);
+  fxShufflePositions(ctx.scratch.positions, ctx.n, *ctx.rng);
+  glowSetup(ctx.glow, *ctx.rng);
 }
 
-void Anim::animSparkrGrad_Run() {
-    for (int i=0;i<LEDS_ALL;i++) {
-        int pos = positions[i];
+void fxSparkrGradRun(EffectInstance &inst, Context &ctx)
+{
+  FxState &st = inst.st;
+  int n = ctx.n;
+  int head = (int)(kHeadFrac * (float)n);
+  if (head < 1)
+    head = 1;
+  Color sparkle(0xFFFFFF);
 
-        leds[pos] = (i > phase)
-            ? GetGradientColor(pos, prevColorOffset, palCut) 
-            : (i > (phase - 2)) ? sparkleColor : GetGradientColor(pos, curColorOffset, palCut);
-        glowForEachLed(pos);
-    }
-    glowRun();
+  for (int i = 0; i < n; i++)
+  {
+    int pos = ctx.scratch.positions[i];
+    ctx.leds[pos] = (i > st.posF)
+                        ? fxGradientColor(ctx.palette, pos, st.prevOff, st.palCut, n)
+                        : (i > (st.posF - (float)head))
+                              ? sparkle
+                              : fxGradientColor(ctx.palette, pos, st.curOff, st.palCut, n);
+    glowLed(ctx.glow, ctx.leds[pos], pos);
+  }
+  glowAdvance(ctx.glow, ctx);
 
-    if (phase > LEDS_ALL) {
-        if (random(SPARK_PROB) == 0) {
-            int i = (int)rngb() * LEDS_ALL / 256;
-            leds[i] = sparkleColor;
-        }    
+  if (st.posF > (float)n)
+  {
+    st.spawnAcc += (1.0f / (float)SPARK_PROB) / 0.02f * ctx.dtSec * ctx.speed;
+    while (st.spawnAcc >= 1.0f)
+    {
+      st.spawnAcc -= 1.0f;
+      int i = ctx.rng->nextInt(n);
+      ctx.leds[i] = sparkle;
     }
+  }
 
-    phase++;
-    if (phase > 2*LEDS_ALL) {
-        phase = 0;
-        prevColorOffset = curColorOffset;
-        curColorOffset = rngb();
-        fxShufflePositions(positions);
-    }
+  st.posF += (float)n / kSweepSec * ctx.dtSec * ctx.speed;
+  if (st.posF > 2.0f * (float)n)
+  {
+    st.posF = 0;
+    st.prevOff = st.curOff;
+    st.curOff = ctx.rng->nextByte();
+    fxShufflePositions(ctx.scratch.positions, n, *ctx.rng);
+  }
 }
