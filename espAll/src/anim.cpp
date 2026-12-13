@@ -55,18 +55,20 @@ bool Anim::run()
     digitalWrite(PIN_PS_ON, LOW);
   }
   
-  if ( millis() < nextms || off || (runWallVideo && !wallBytesReady)) {
+  // B9: one captured now; all deadline comparisons via signed wrap-safe diff.
+  unsigned long now = millis();
+  if ((int32_t)(uint32_t)(now - nextms) < 0 || off || (runWallVideo && !wallBytesReady)) {
     return false;
   }
 
-  nextms = millis() + (runWallVideo ? 0 : period);
+  nextms = now + (runWallVideo ? 0 : period);
 
-  if (secTime < millis())
+  if ((int32_t)(uint32_t)(now - secTime) > 0)
   {
     Serial.print("fps: ");
     Serial.println(frames);
     frames = 0;
-    secTime += 1000;
+    secTime = now + 1000; // from now, not += 1000 (no accumulated drift)
   }
   frames++;
 
@@ -80,11 +82,11 @@ bool Anim::run()
   }
 
   int transc = 0;
-  bool tran = millis() < transms;
+  bool tran = (int32_t)(uint32_t)(now - transms) < 0;
 
   if (tran)
   {
-    transc = ((long)transms - (long)millis()) * 255 / TRANSITION_MS;
+    transc = (int32_t)(uint32_t)(transms - now) * 255 / TRANSITION_MS;
   }
 
   Color * leds_prev = (leds == leds1) ? leds2 : leds1;
