@@ -41,6 +41,9 @@ jobs:
         working-directory: espAll
         run: pio run -e wemos_d1_mini32 -t buildfs
 
+      - name: Check effect ids (HTML vs registry)
+        run: python3 tools/check_effect_ids.py
+
       - name: Host tests
         run: |
           g++ -std=c++17 -fsanitize=address,undefined -DCONFIG_IDF_TARGET_ESP32 -Itest/host/shim -IespAll/src \
