@@ -19,7 +19,7 @@ void Anim::animWarmHug_Run() {
         Color c = palette->getPalColor(x);
         // gentle per-led pulsing using sin8
         uint8_t pulse = sin8((phase>>1) + (i * 3));
-        uint8_t b = 170 + (pulse >> 1); // 170..~300 but capped in brightness
+        int b = min(255, 170 + (pulse >> 1)); // B17: clamp to 255 instead of byte wrap
         leds[i] = c.brightness(b);
     }
 
