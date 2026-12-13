@@ -11,6 +11,8 @@ struct Palette
 
   Color getPalColor(uint8_t i)
   {
+    if (numColors <= 0 || colors == nullptr)
+      return Color(0);
     int k = ((int)i * numColors) >> 8;
     int i0 = (k) % (numColors);
     int i1 = (k + 1) % (numColors);

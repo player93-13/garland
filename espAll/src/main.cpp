@@ -24,7 +24,11 @@ void setup() {
 
   pinMode(PIN_PS_ON, OUTPUT);
   digitalWrite(PIN_PS_ON, HIGH);
-  
+
+  if (!LittleFS.begin()) {
+    Serial.println("LittleFS mount failed");
+  }
+
   //wm.resetSettings();
   //wm.setConfigPortalBlocking(false);
   wm.setConfigPortalTimeout(60);
@@ -39,7 +43,6 @@ void setup() {
     Serial.println("Configportal running");
   }
   
-  LittleFS.begin();
   AnimSetup();
 }
 

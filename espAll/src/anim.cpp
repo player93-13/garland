@@ -3,6 +3,7 @@
 #include "palette.h"
 #include "anim.h"
 #include "config.h"
+#include "validate.h"
 
 extern LastState State;
 
@@ -41,7 +42,7 @@ void Anim::setPalette(Palette * pal) {
 
 void Anim::setPaletteById(int id)
 {
-  this->setPalette(pals[id]);
+  this->setPalette(pals[clampPaletteIndex(id, PALS)]);
 }
 
 bool Anim::run()
@@ -236,11 +237,15 @@ void Anim::setAnim(byte animInd)
 
 Color Anim::getMatrix(int i, int j)
 {
+  if (!validRow(i, VIDEO_WIDTH) || !validRow(j, VIDEO_HEIGHT))
+    return Color(0);
   return (*matrix)[i][j];
 }
 
 void Anim::setMatrix(Color c, int i, int j)
 {
+  if (!validRow(i, VIDEO_WIDTH) || !validRow(j, VIDEO_HEIGHT))
+    return;
   (*matrix)[i][j] = c;
 }
 
@@ -257,6 +262,8 @@ byte rngb() {
 
 Color Anim::GetGradientColor(int pos, uint8_t colorOffset, int paletteCut)
 {
+  if (paletteCut <= 0)
+    paletteCut = 1;
   uint8_t x = ((256 * pos / LEDS_ALL / paletteCut) + colorOffset) % 256;
 
   return palette->getPalColor(x);
@@ -274,8 +281,9 @@ void AnimSetup()
   //FastLED.addLeds<APA106, PIN_BROWN_1>(leds_FastLed, GARL, STAR);
   
   LoadConfig();
-  anim.setAnim(State.animId);
-  anim.setPaletteById(State.palId);
+  static const int kKnownAnimIds[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 98, 99, 100, 101};
+  anim.setAnim(clampAnimId(State.animId, kKnownAnimIds, 17, 101));
+  anim.setPaletteById(resolvePaletteIndex(State.palId, PALS, PALCUSTOM_ID));
   anim.setPeriod(20);
   anim.doSetUp();
 }
