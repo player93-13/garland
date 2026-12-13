@@ -150,11 +150,7 @@ void loadCustomPal(int pId)
     return;
   }
 
-  int leng = _doc[pindex]["colors"].size();
-  if (leng > 64)
-    leng = 64;
-  if (leng < 0)
-    leng = 0;
+  int leng = clampCustomColorCount((int)_doc[pindex]["colors"].size(), 64); // B4, capacity of PalCustom_[64]
   PalCustom.numColors = leng;
   for (int j = 0; j < leng; j++)
   {

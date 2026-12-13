@@ -55,18 +55,20 @@ bool Anim::run()
     digitalWrite(PIN_PS_ON, LOW);
   }
   
-  if ( millis() < nextms || off || (runWallVideo && !wallBytesReady)) {
+  // B9: one captured now; all deadline comparisons via signed wrap-safe diff.
+  unsigned long now = millis();
+  if ((int32_t)(uint32_t)(now - nextms) < 0 || off || (runWallVideo && !wallBytesReady)) {
     return false;
   }
 
-  nextms = millis() + (runWallVideo ? 0 : period);
+  nextms = now + (runWallVideo ? 0 : period);
 
-  if (secTime < millis())
+  if ((int32_t)(uint32_t)(now - secTime) > 0)
   {
     Serial.print("fps: ");
     Serial.println(frames);
     frames = 0;
-    secTime += 1000;
+    secTime = now + 1000; // from now, not += 1000 (no accumulated drift)
   }
   frames++;
 
@@ -80,11 +82,11 @@ bool Anim::run()
   }
 
   int transc = 0;
-  bool tran = millis() < transms;
+  bool tran = (int32_t)(uint32_t)(now - transms) < 0;
 
   if (tran)
   {
-    transc = ((long)transms - (long)millis()) * 255 / TRANSITION_MS;
+    transc = (int32_t)(uint32_t)(transms - now) * 255 / TRANSITION_MS;
   }
 
   Color * leds_prev = (leds == leds1) ? leds2 : leds1;
@@ -260,10 +262,48 @@ byte rngb() {
   return (byte)rng();
 }
 
+void fxInitPositions(uint16_t *positions)
+{
+    for (int i=0; i<LEDS_ALL; i++) {
+        positions[i] = i;
+    }
+}
+
+void fxShufflePositions(uint16_t *positions)
+{
+    for (int i=0; i<LEDS_ALL; i++) {
+        uint16_t ind = (uint16_t)(rngb() * LEDS_ALL / 256);
+        if (ind != i) {
+            uint16_t tmp = positions[ind];
+            positions[ind] = positions[i];
+            positions[i] = tmp;
+        }
+    }
+}
+
+void applySparkleBand(Color *leds, int phase, int dustLength, Color sparkle)
+{
+    for (int k = phase - dustLength / 2; k < (phase + dustLength / 2); k++)
+    {
+        if (k >= 0 && k < LEDS_ALL)
+        {
+            int mix = abs(k - phase) * 255 / dustLength + random(-100, 100);
+            if (mix < 0)
+            {
+                mix = 0;
+            }
+            else if (mix > 255)
+            {
+                mix = 255;
+            }
+            leds[k] = sparkle.interpolate(leds[k], mix);
+        }
+    }
+}
+
 Color Anim::GetGradientColor(int pos, uint8_t colorOffset, int paletteCut)
 {
-  if (paletteCut <= 0)
-    paletteCut = 1;
+  paletteCut = clampPaletteCut(paletteCut); // B7
   uint8_t x = ((256 * pos / LEDS_ALL / paletteCut) + colorOffset) % 256;
 
   return palette->getPalColor(x);
@@ -273,10 +313,10 @@ Anim anim = Anim();
 
 void AnimSetup()
 {
-  FastLED.addLeds<APA106, PIN_ORANGE_2, GRB>(leds_FastLed, GARL + STAR, WALL);
-  FastLED.addLeds<APA106, PIN_ORANGE_1, GRB>(leds_FastLed, 0, GARL1);
-  FastLED.addLeds<APA106, PIN_BLUE_1, GRB>(leds_FastLed, GARL1, GARL2);
-  FastLED.addLeds<APA106, PIN_GREEN_1, GRB>(leds_FastLed, GARL1 + GARL2, GARL3 + STAR);
+  FastLED.addLeds<APA106, board::kPinOrange2, GRB>(leds_FastLed, board::kLedSegments[0].offset, board::kLedSegments[0].count);
+  FastLED.addLeds<APA106, board::kPinOrange1, GRB>(leds_FastLed, board::kLedSegments[1].offset, board::kLedSegments[1].count);
+  FastLED.addLeds<APA106, board::kPinBlue1, GRB>(leds_FastLed, board::kLedSegments[2].offset, board::kLedSegments[2].count);
+  FastLED.addLeds<APA106, board::kPinGreen1, GRB>(leds_FastLed, board::kLedSegments[3].offset, board::kLedSegments[3].count);
 
   //FastLED.addLeds<APA106, PIN_BROWN_1>(leds_FastLed, GARL, STAR);
   

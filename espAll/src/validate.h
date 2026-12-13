@@ -1,5 +1,4 @@
-#ifndef validate_h
-#define validate_h
+#pragma once
 
 #include <cstddef>
 #include <cstdint>
@@ -26,4 +25,11 @@ bool parseWsColor(const uint8_t *data, size_t len, Color &out);
 // B8: row/column index in [0, height).
 bool validRow(int y, int height);
 
-#endif
+// B2: frame index in [0, count), i.e. writing at index stays in the frame.
+bool hasCapacity(size_t index, size_t count);
+
+// B7: palette cut must be positive; <= 0 becomes 1.
+int clampPaletteCut(int palCut);
+
+// B4: custom palette color count clamped to [0, capacity] (capacity = PalCustom_ size).
+int clampCustomColorCount(int count, int capacity);

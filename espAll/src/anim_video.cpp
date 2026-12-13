@@ -1,11 +1,5 @@
 #include "anim.h"
 #include "config.h"
-// количество колец гирлянды на елке
-#define GARL_N 11
-
-// количество диодов на верхнем кольце (>= 0)
-#define GARL_KN 1
-
 // часть гирлянды которая транспонируется на елку (1 / K)
 #define GARL_WALL_K 4
 
@@ -30,7 +24,6 @@ struct Point
 };
 
 // координаты строк в соотнесении кольцам гирлянды
-static uint16_t GarlandRounds[GARL_N] = {22, 20, 18, 17, 15, 13, 10, 8, 6, 5, 4};
 static Point Garland[GARL];
 static Point Star[STAR] =
     {

@@ -44,7 +44,7 @@ jobs:
       - name: Host tests
         run: |
           g++ -std=c++17 -fsanitize=address,undefined -Itest/host/shim -IespAll/src \
-            espAll/src/palette.cpp espAll/src/validate.cpp test/host/test_main.cpp \
+            espAll/src/palette.cpp espAll/src/brightness.cpp espAll/src/validate.cpp test/host/test_main.cpp \
             -o /tmp/host-test && /tmp/host-test
 
       - name: Upload firmware artifact

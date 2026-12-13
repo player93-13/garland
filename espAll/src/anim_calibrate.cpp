@@ -1,5 +1,6 @@
 #include "anim.h"
 #include "config.h"
+#include "validate.h"
 
 extern uint8_t wallBytes[];
 extern TreeRound rounds[];
@@ -21,7 +22,7 @@ void Anim::animCalibrate_Run()
     Color c = colrs[i % 3];
     for (size_t j = 0; j < rounds[i].r_width; j++)
     {
-      if (index >= LEDS_ALL)
+      if (!hasCapacity(index, LEDS_ALL))
         break;
       leds[index++] = j == rounds[i].r_azimuth ? Color(0xFFFFFF) : c;
     }
@@ -35,7 +36,7 @@ void Anim::animCalibrate_Run()
       }
     }
 
-    if (index >= LEDS_ALL)
+    if (!hasCapacity(index, LEDS_ALL))
       break;
   }
 

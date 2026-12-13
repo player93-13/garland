@@ -1,48 +1,31 @@
-#ifndef anim_h
-#define anim_h
+#pragma once
 #include "palette.h"
+#include "board/Board.h"
 
-#if CONFIG_IDF_TARGET_ESP32
-#define PIN_ORANGE_1 32 // garl 1
-#define PIN_BLUE_1 25   // garl 2
-#define PIN_GREEN_1 17  // garl 3
-#define PIN_BROWN_1 16  // star
-#define PIN_ORANGE_2 18 // wall
-#define PIN_BLUE_2 26
-#define PIN_GREEN_2 33
-#define PIN_BROWN_2 34
-#define PIN_PS_ON 22 // power switch
+// Transitional aliases mapping the former macros to board constants (E1 freeze).
+#define PIN_ORANGE_1 board::kPinOrange1
+#define PIN_BLUE_1 board::kPinBlue1
+#define PIN_GREEN_1 board::kPinGreen1
+#define PIN_BROWN_1 board::kPinBrown1
+#define PIN_ORANGE_2 board::kPinOrange2
+#define PIN_BLUE_2 board::kPinBlue2
+#define PIN_GREEN_2 board::kPinGreen2
+#define PIN_BROWN_2 board::kPinBrown2
+#define PIN_PS_ON board::kPinPsOn
 
-#elif CONFIG_IDF_TARGET_ESP32S2
-#define PIN_ORANGE_1 4  // garl 1
-#define PIN_BLUE_1 2    // garl 2
-#define PIN_GREEN_1 8   // garl 3
-#define PIN_BROWN_1 10  // star
-#define PIN_ORANGE_2 36 // wall
-#define PIN_BLUE_2 38
-#define PIN_GREEN_2 21
-#define PIN_BROWN_2 17
-#define PIN_PS_ON 14 // power switch
-#endif
+#define GARL1 board::kGarl1
+#define GARL2 board::kGarl2
+#define GARL3 board::kGarl3
+#define GARL board::kGarl
+#define STAR board::kStar
+#define WALL_WIDTH board::kWallWidth
+#define WALL_HEIGHT board::kWallHeight
+#define VIDEO_WIDTH board::kVideoWidth
+#define VIDEO_HEIGHT board::kVideoHeight
+#define WALL board::kWall
+#define WALL_OFFSET board::kWallOffset
+#define LEDS_ALL board::kLedsAll // number of LEDs in the strip.
 
-#define GARL1 400
-#define GARL2 200
-#define GARL3 300
-#define GARL (GARL1 + GARL2 + GARL3)
-#define STAR 11
-#define WALL_WIDTH 16
-#define WALL_HEIGHT 25
-#define VIDEO_WIDTH 16
-#define VIDEO_HEIGHT 28
-#define WALL (WALL_WIDTH * WALL_HEIGHT + 1)
-#define WALL_OFFSET (GARL + STAR + 1)
-#define LEDS_ALL (GARL + STAR + WALL) // number of LEDs in the strip.
-
-#define BRIGHTNESS 255 // brightness adjustment, up to 255
-#define STARBRIGHTNESS 215
-#define WALLBRIGHTNESS 215
-
-#define ANIMS 13 // number of animations
 #define PALS 8   // number of palettes
 #define PALCUSTOM_ID 7
 #define ANIM_CALIBRATE_ID 98
@@ -68,8 +51,6 @@ private:
   static Color leds2[LEDS_ALL];
   // auxiliary colors array
   static Color ledstmp[LEDS_ALL];
-
-  void animStart();
 
   // length of animation timeslot (period)
   byte period;
@@ -128,9 +109,6 @@ private:
   void (Anim::*setUpImpl)();
 
   // animation implementations
-  void animStart_SetUp();
-  void animStart_Run();
-
   void animRun_SetUp();
   void animRun_Run();
 
@@ -229,4 +207,7 @@ byte rngb();
 
 void AnimSetup();
 
-#endif
+// Shared free helpers for effects (E1 dedup; bodies in anim.cpp).
+void fxInitPositions(uint16_t *positions);
+void fxShufflePositions(uint16_t *positions);
+void applySparkleBand(Color *leds, int phase, int dustLength, Color sparkle);

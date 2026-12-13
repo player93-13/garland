@@ -1,31 +1,12 @@
 #include "anim.h"
 
-void AnimSparkr_initPositions(uint16_t * positions)
-{
-    for (int i=0; i<LEDS_ALL; i++) {
-        positions[i] = i;
-    }
-}
-
-void AnimSparkr_shufflePositions(uint16_t * positions) 
-{
-    for (int i=0; i<LEDS_ALL; i++) {
-        uint16_t ind = (uint16_t)(rngb() * LEDS_ALL / 256);
-        if (ind != i) {
-            uint16_t tmp = positions[ind];
-            positions[ind] = positions[i];
-            positions[i] = tmp;
-        }
-    }
-}
-
 void Anim::animSparkr_SetUp() {
     glowSetUp();
     phase = 0;
     curColor = palette->getPalColor(rngb());
     prevColor = palette->getPalColor(rngb());
-    AnimSparkr_initPositions(positions);
-    AnimSparkr_shufflePositions(positions);
+    fxInitPositions(positions);
+    fxShufflePositions(positions);
 }
 
 void Anim::animSparkr_Run() {
@@ -68,6 +49,6 @@ void Anim::animSparkr_Run() {
         while (prevColor.isCloseTo(curColor) && x++ < 50) { 
           curColor = palette->getPalColor(rngb());     
         }
-        AnimSparkr_shufflePositions(positions);
+        fxShufflePositions(positions);
     }
 }
