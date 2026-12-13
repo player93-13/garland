@@ -260,6 +260,45 @@ byte rngb() {
   return (byte)rng();
 }
 
+void fxInitPositions(uint16_t *positions)
+{
+    for (int i=0; i<LEDS_ALL; i++) {
+        positions[i] = i;
+    }
+}
+
+void fxShufflePositions(uint16_t *positions)
+{
+    for (int i=0; i<LEDS_ALL; i++) {
+        uint16_t ind = (uint16_t)(rngb() * LEDS_ALL / 256);
+        if (ind != i) {
+            uint16_t tmp = positions[ind];
+            positions[ind] = positions[i];
+            positions[i] = tmp;
+        }
+    }
+}
+
+void applySparkleBand(Color *leds, int phase, int dustLength, Color sparkle)
+{
+    for (int k = phase - dustLength / 2; k < (phase + dustLength / 2); k++)
+    {
+        if (k >= 0 && k < LEDS_ALL)
+        {
+            int mix = abs(k - phase) * 255 / dustLength + random(-100, 100);
+            if (mix < 0)
+            {
+                mix = 0;
+            }
+            else if (mix > 255)
+            {
+                mix = 255;
+            }
+            leds[k] = sparkle.interpolate(leds[k], mix);
+        }
+    }
+}
+
 Color Anim::GetGradientColor(int pos, uint8_t colorOffset, int paletteCut)
 {
   if (paletteCut <= 0)

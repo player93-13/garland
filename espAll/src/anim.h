@@ -206,3 +206,8 @@ unsigned int rng();
 byte rngb();
 
 void AnimSetup();
+
+// Shared free helpers for effects (E1 dedup; bodies in anim.cpp).
+void fxInitPositions(uint16_t *positions);
+void fxShufflePositions(uint16_t *positions);
+void applySparkleBand(Color *leds, int phase, int dustLength, Color sparkle);

@@ -43,17 +43,7 @@ void Anim::animPixieDustGrad_Run() {
         }
     }
     glowRun();
-    
-    for (int k = phase-DUST_LENGTH/2; k < (phase + DUST_LENGTH/2); k++ ) {
-        if (k >= 0 && k < LEDS_ALL) {
-            int mix = abs(k-phase) * 255 / DUST_LENGTH + random(-100, 100);
-            if (mix < 0) { 
-                mix = 0;
-            } else if (mix > 255) {
-                mix = 255;
-            }
-            leds[k] = sparkleColor.interpolate(leds[k], mix);
-        }
-    }
-    
+
+    applySparkleBand(leds, phase, DUST_LENGTH, sparkleColor);
+
 }
