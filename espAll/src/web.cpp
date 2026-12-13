@@ -19,9 +19,6 @@
 extern Anim anim;
 extern Palette PalCustom;
 extern Color PalCustom_[];
-extern VideoFrame videoFrame;
-extern bool wallBytesReady;
-extern bool runWallVideo;
 extern LastState State;
 extern TreeRound rounds[];
 extern uint16_t rounds_count;
@@ -44,10 +41,8 @@ void WebServerSetup()
 {
   if (udp.listen(3265)) { // прием видеокадра
     udp.onPacket([](AsyncUDPPacket packet) {
-      if (!udpPacketOk(packet.length(), VIDEO_WIDTH * VIDEO_HEIGHT * sizeof(Color)))
-        return;
-      memcpy(&videoFrame, packet.data(), packet.length());
-      wallBytesReady = true;
+      // Engine-owned double buffer: writes the inactive frame, oversize dropped.
+      anim.videoExchange().receive(packet.data(), packet.length());
       });
   }
 

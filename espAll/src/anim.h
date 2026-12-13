@@ -1,4 +1,6 @@
 #pragma once
+#include <atomic>
+#include <cstring>
 #include "palette.h"
 #include "rng.h"
 #include "validate.h"
@@ -29,7 +31,7 @@
 #define LEDS_ALL board::kLedsAll // number of LEDs in the strip.
 
 #define PALS 8   // number of palettes
-#define PALCUSTOM_ID 7
+#define PALCUSTOM_ID kPalCustomId // canonical constant lives in validate.h (E3)
 #define ANIM_CALIBRATE_ID 98
 #define ANIM_VIDEO_ID 99
 #define ANIM_FILL_ID 100
@@ -72,10 +74,62 @@ struct VideoFrame
   }
 };
 
-// The single video frame buffer (owned by the engine, anim.cpp).
-extern VideoFrame videoFrame;
-extern bool wallBytesReady;
-extern bool runWallVideo;
+// Double-buffered video frame exchange (E3, B1 race fix).
+// Owner: the engine (Anim member in anim.cpp). Writer: the AsyncUDP packet
+// callback task; reader: loop() via the engine, which pins readableMutable()
+// into Context::video once per frame.
+// std::atomic<int/bool> rather than volatile: on ESP32 these are lock-free
+// single-word atomics, and the release-store in publish() (after the memcpy
+// into the inactive buffer) orders the frame bytes before the index flip,
+// while the acquire-load in readable() orders the reader after it. volatile
+// would provide neither ordering. The writer only ever touches writable()
+// (the inactive buffer), so the readable frame is never torn mid-read; the
+// residual window is a publish landing during one pinned frame, after which
+// the pinned pointer still refers to the previous (now inactive) buffer --
+// accepted for this two-buffer scheme (packet period >> frame render).
+struct VideoFrameExchange
+{
+  VideoFrame frames[2];
+  std::atomic<int> activeIndex{0};
+  std::atomic<bool> frameReady{false};
+
+  VideoFrameExchange()
+  {
+    frames[0].clear();
+    frames[1].clear();
+  }
+
+  int active() const { return activeIndex.load(std::memory_order_acquire) & 1; }
+  const VideoFrame &readable() const { return frames[active()]; }
+  VideoFrame &readableMutable() { return frames[active()]; } // loop/engine side only
+  VideoFrame &writable() { return frames[1 - active()]; }    // UDP writer side only
+
+  void publish()
+  {
+    activeIndex.store(1 - active(), std::memory_order_release);
+    frameReady.store(true, std::memory_order_release);
+  }
+
+  // UDP receive path: oversize packets are dropped whole (udpPacketOk, B1);
+  // a short packet copies its bytes into the inactive frame, as the former
+  // single-buffer memcpy did. Returns false when dropped.
+  bool receive(const uint8_t *data, size_t len)
+  {
+    if (data == nullptr || !udpPacketOk(len, sizeof(VideoFrame)))
+      return false;
+    if (len > 0)
+      std::memcpy(writable().px, data, len);
+    publish();
+    return true;
+  }
+
+  bool ready() const { return frameReady.load(std::memory_order_acquire); }
+  void clearReady() { frameReady.store(false, std::memory_order_release); }
+};
+
+// Snow fall speed at the reference length (owner decision, E2 review):
+// 10 px/s before the N/300 length scaling. Pinned by a behavioral host test.
+inline constexpr float kSnowFallPxPerSec = 10.0f;
 
 // Brightness "glow" animation (BrA), formerly Anim::bra* fields/methods.
 // Phase is in units/second (§8.6); spatial frequency stays per pixel as before.
@@ -252,6 +306,11 @@ private:
   EffectInstance *inst = nullptr;
   Context ctx;
 
+  // Video frame double buffer owned by the engine (E3). Accessed from web
+  // only through videoExchange() (publish-only receive path), never directly.
+  VideoFrameExchange videoExchange_;
+  bool runWallVideo = false;
+
   void performSetup();
 
 public:
@@ -262,9 +321,11 @@ public:
   bool run(); // returns true if actual change has completed, or false if it's dummy call (previous call was too recent in time)
   void doSetUp();
 
-  // Thin wrappers over videoFrame (wall access goes through VideoFrame::at/set).
-  Color getMatrix(int i, int j) { return videoFrame.at(i, j); }
-  void setMatrix(Color c, int i, int j) { videoFrame.set(i, j, c); }
+  VideoFrameExchange &videoExchange() { return videoExchange_; }
+
+  // Thin wrappers over the readable video frame (wall access via VideoFrame::at/set).
+  Color getMatrix(int i, int j) { return videoExchange_.readable().at(i, j); }
+  void setMatrix(Color c, int i, int j) { videoExchange_.readableMutable().set(i, j, c); }
 
   void showWallFrame()
   {
@@ -275,7 +336,7 @@ public:
       {
         for (int j = 5; j < VIDEO_HEIGHT - 1; j++)
         {
-          leds[k++] = videoFrame.at(i, j);
+          leds[k++] = videoExchange_.readable().at(i, j);
           if(k > LEDS_ALL - 1) break;
         }
       }
@@ -283,7 +344,7 @@ public:
       {
         for (int j = VIDEO_HEIGHT - 1; j >= 0; j--)
         {
-          leds[k++] = videoFrame.at(i, j);
+          leds[k++] = videoExchange_.readable().at(i, j);
           if(k > LEDS_ALL - 1) break;
         }
       }

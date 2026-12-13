@@ -588,6 +588,73 @@ static void testStorageParsing()
   }
 }
 
+static void testVideoExchange()
+{
+  VideoFrameExchange ex;
+  assert(!ex.ready());
+  assert(eq(ex.readable().at(0, 0), Color(0))); // zero-initialized
+
+  uint8_t frameA[sizeof(VideoFrame)];
+  std::memset(frameA, 0xA0, sizeof(frameA));
+  uint8_t frameB[sizeof(VideoFrame)];
+  std::memset(frameB, 0x0B, sizeof(frameB));
+
+  // First packet publishes frame A.
+  assert(ex.receive(frameA, sizeof(frameA)));
+  assert(ex.ready());
+  const VideoFrame *readA = &ex.readable();
+  assert(eq(readA->at(0, 0), Color(0xA0A0A0)));
+
+  // UDP writes the inactive frame; the readable one is untouched pre-publish.
+  VideoFrame &w = ex.writable();
+  assert(&w != readA);
+  std::memcpy(w.px, frameB, sizeof(frameB));
+  assert(&ex.readable() == readA);                 // still the same buffer
+  assert(eq(ex.readable().at(0, 0), Color(0xA0A0A0))); // still frame A contents
+  ex.publish();
+  assert(&ex.readable() != readA);
+  assert(eq(ex.readable().at(0, 0), Color(0x0B0B0B)));
+  ex.clearReady();
+  assert(!ex.ready());
+
+  // Oversize packet is dropped whole: readable and ready unchanged.
+  uint8_t big[sizeof(VideoFrame) + 1] = {};
+  const VideoFrame *before = &ex.readable();
+  assert(!ex.receive(big, sizeof(big)));
+  assert(&ex.readable() == before);
+  assert(eq(ex.readable().at(0, 0), Color(0x0B0B0B)));
+  assert(!ex.ready());
+  assert(!ex.receive(nullptr, 1));
+
+  // Short packet: prefix copied into the inactive frame, then published.
+  assert(ex.receive(frameA, 3));
+  assert(ex.ready());
+  assert(eq(ex.readable().at(0, 0), Color(0xA0A0A0))); // first pixel overwritten
+}
+
+static void testSnowSpeedPin()
+{
+  // Behavioral pin (E3 minor a): the first spawned flake must travel at the
+  // owner-pinned 10 px/s reference speed (scaled by N/300) -- mutating the
+  // constant to 50 px/s moves it ~215 px in 1 s and turns this red.
+  auto sim = std::make_unique<Sim>();
+  simInit(*sim, 11, &PalRainbow, 42); // Snow
+  sim->ctx.dtSec = 0.02f;
+  int guard = 0;
+  while (sim->inst->st.pos == 0 && guard++ < 1000)
+  {
+    sim->ctx.nowSec += 0.02f;
+    sim->inst->def->run(*sim->inst, sim->ctx);
+  }
+  assert(sim->inst->st.pos >= 1);
+  int spawn16 = (int)sim->positions[0]; // first flake stays at index 0 while alive
+  simRunSeconds(*sim, 1.0f, 0.02f);     // exactly 50 frames of 20 ms
+  assert(sim->inst->st.pos >= 1);
+  float travelledPx = (float)((int)sim->positions[0] - spawn16) / 16.0f;
+  // 10 px/s at N/300 = ~43.7 px/s, per-frame 1/16 truncation -> ~40 px in 1 s.
+  assert(travelledPx > 35.0f && travelledPx < 48.0f);
+}
+
 int main()
 {
   testColor();
@@ -600,6 +667,8 @@ int main()
   testEffectContracts();
   testPeriodIndependence();
   testInvariants();
+  testVideoExchange();
+  testSnowSpeedPin();
   std::printf("host tests OK\n");
   return 0;
 }
