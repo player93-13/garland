@@ -1,7 +1,11 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <cmath>
 #include <cstdlib>
+#ifndef PI
+#define PI 3.14159265
+#endif
 
 typedef uint8_t byte;
 
@@ -13,6 +17,13 @@ typedef uint8_t byte;
 #endif
 #ifndef F
 #define F(x) (x)
+#endif
+
+#ifndef min
+#define min(a, b) ((a) < (b) ? (a) : (b))
+#endif
+#ifndef max
+#define max(a, b) ((a) > (b) ? (a) : (b))
 #endif
 
 struct SerialStub

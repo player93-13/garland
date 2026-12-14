@@ -41,10 +41,20 @@ jobs:
         working-directory: espAll
         run: pio run -e wemos_d1_mini32 -t buildfs
 
+      - name: Check effect ids (HTML vs registry)
+        run: python3 tools/check_effect_ids.py
+
       - name: Host tests
         run: |
-          g++ -std=c++17 -fsanitize=address,undefined -Itest/host/shim -IespAll/src \
-            espAll/src/palette.cpp espAll/src/validate.cpp test/host/test_main.cpp \
+          g++ -std=c++17 -fsanitize=address,undefined -DCONFIG_IDF_TARGET_ESP32 -Itest/host/shim -IespAll/src \
+            espAll/src/palette.cpp espAll/src/brightness.cpp espAll/src/validate.cpp espAll/src/rng.cpp espAll/src/storage_parse.cpp \
+            espAll/src/effects_registry.cpp espAll/src/fx_helpers.cpp espAll/src/animGlow.cpp \
+            espAll/src/anim_off.cpp espAll/src/anim_fill.cpp espAll/src/anim_run.cpp espAll/src/anim_randcyc.cpp \
+            espAll/src/anim_randcycGlow.cpp espAll/src/anim_stars.cpp espAll/src/anim_pixiedust.cpp \
+            espAll/src/anim_pixiedustGrad.cpp espAll/src/anim_sparkr.cpp espAll/src/anim_sparkrGradient.cpp \
+            espAll/src/anim_spread.cpp espAll/src/anim_aurora.cpp espAll/src/anim_warmhug.cpp \
+            espAll/src/anim_heartbeat.cpp espAll/src/anim_snow.cpp espAll/src/anim_video.cpp espAll/src/anim_calibrate.cpp \
+            test/host/test_main.cpp \
             -o /tmp/host-test && /tmp/host-test
 
       - name: Upload firmware artifact

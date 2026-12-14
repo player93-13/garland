@@ -1,12 +1,16 @@
 #include "anim.h"
 
-void Anim::animFill_SetUp() {
-  Color c = palette->getPalColor(0);
-  for (int i = 0; i < LEDS_ALL; i++) {
-    leds[i] = c;
-  }
+void fxFillSetup(EffectInstance &inst, Context &ctx)
+{
+  (void)inst;
+  inst.st.startSec = ctx.nowSec;
+  Color c = ctx.palette ? ctx.palette->getPalColor(0) : Color(0);
+  for (int i = 0; i < ctx.n; i++)
+    ctx.leds[i] = c;
 }
 
-void Anim::animFill_Run() {
-
+void fxFillRun(EffectInstance &inst, Context &ctx)
+{
+  (void)inst;
+  (void)ctx;
 }

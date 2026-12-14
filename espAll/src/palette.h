@@ -1,5 +1,4 @@
-#ifndef palette_h
-#define palette_h
+#pragma once
 
 #include "color.h"
 
@@ -33,5 +32,4 @@ extern Palette PalParty;
 extern Palette PalHeat;
 extern Palette PalFire;
 extern Palette PalIceBlue;
-
-#endif
+extern Palette PalCustom; // storage owned by anim.cpp, capacity kCustomPaletteCapacity (validate.h)

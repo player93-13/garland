@@ -1,19 +1,22 @@
 #include "anim.h"
 #include "config.h"
+#include "validate.h"
+#include <cstring>
 
-extern uint8_t wallBytes[];
 extern TreeRound rounds[];
 extern uint16_t rounds_count;
-Color colrs[3] = {Color(0x800000), Color(0x000080), Color(0x008000)};
+static Color colrs[3] = {Color(0x800000), Color(0x000080), Color(0x008000)};
 
-void Anim::animCalibrate_SetUp()
+void fxCalibrateSetup(EffectInstance &inst, Context &ctx)
 {
+  inst.st.startSec = ctx.nowSec;
 }
 
-void Anim::animCalibrate_Run()
+void fxCalibrateRun(EffectInstance &inst, Context &ctx)
 {
-  memset(leds, 0, sizeof(Color) * LEDS_ALL);
-  memset(wallBytes, 0, VIDEO_WIDTH * VIDEO_HEIGHT * sizeof(Color));
+  (void)inst;
+  memset(ctx.leds, 0, sizeof(Color) * (size_t)ctx.n);
+  ctx.video->clear();
 
   size_t index = 0;
   for (size_t i = 0; i < rounds_count; i++)
@@ -21,23 +24,45 @@ void Anim::animCalibrate_Run()
     Color c = colrs[i % 3];
     for (size_t j = 0; j < rounds[i].r_width; j++)
     {
-      if (index >= LEDS_ALL)
+      if (!hasCapacity(index, (size_t)ctx.n))
         break;
-      leds[index++] = j == rounds[i].r_azimuth ? Color(0xFFFFFF) : c;
+      ctx.leds[index++] = j == rounds[i].r_azimuth ? Color(0xFFFFFF) : c;
     }
 
     int y = rounds[i].r_ypos;
     if (y > -1 && y < VIDEO_HEIGHT)
     {
       for (size_t k = 0; k < VIDEO_WIDTH; k++)
-      {
-        setMatrix(c, k, y);
-      }
+        ctx.video->set((int)k, y, c);
     }
 
-    if (index >= LEDS_ALL)
+    if (!hasCapacity(index, (size_t)ctx.n))
       break;
   }
 
-  showWallFrame();
+  // Same wall serpentine mapping as Anim::showWallFrame(), on ctx buffers.
+  int k = WALL_OFFSET;
+  for (int i = 0; i < VIDEO_WIDTH; i++)
+  {
+    if (i % 2 == 0)
+    {
+      for (int j = 5; j < VIDEO_HEIGHT - 1; j++)
+      {
+        if (k < ctx.n)
+          ctx.leds[k] = ctx.video->at(i, j);
+        k++;
+        if(k > ctx.n - 1) break;
+      }
+    }
+    else
+    {
+      for (int j = VIDEO_HEIGHT - 1; j >= 0; j--)
+      {
+        if (k < ctx.n)
+          ctx.leds[k] = ctx.video->at(i, j);
+        k++;
+        if(k > ctx.n - 1) break;
+      }
+    }
+  }
 }
