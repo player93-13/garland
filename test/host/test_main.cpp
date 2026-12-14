@@ -3,6 +3,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <memory>
+#include <mutex> // before color.h: engine_commands.h pulls <chrono>, poisoned by shim min/max macros
 #include <string> // before color.h: Arduino shim min/max macros poison later <string> includes
 #include <vector>
 #include "color.h"
