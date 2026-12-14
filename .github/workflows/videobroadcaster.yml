@@ -1,0 +1,27 @@
+name: videobroadcaster
+
+on:
+  push:
+    branches: [master, 'refactor/*']
+  pull_request:
+    branches: [master, 'refactor/*']
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore VideoBroadcaster/VideoBroadcaster.sln
+
+      - name: Build
+        run: dotnet build VideoBroadcaster/VideoBroadcaster.sln --no-restore -c Release
+
+      - name: Test
+        run: dotnet test VideoBroadcaster/VideoBroadcaster.sln --no-build -c Release
