@@ -355,3 +355,5 @@ public:
 
 struct GarlandApp; // config.h (forward only; anim.cpp includes it)
 void AnimSetup(GarlandApp &app);
+// Applies pending web commands (engine_commands.h); call from loop() before run().
+void AnimApplyCommands(GarlandApp &app);

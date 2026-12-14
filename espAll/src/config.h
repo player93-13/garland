@@ -9,6 +9,7 @@
 
 class Anim;
 struct VideoFrameExchange;
+class EngineMailbox;
 
 struct LastState
 {
@@ -44,6 +45,10 @@ struct GarlandApp
   TreeRound *rounds;
   uint16_t &roundsCount;
   VideoFrameExchange &video; // publish-only receive path for UDP (web.cpp)
+  // Web tasks post engine changes here; loop() applies them (AnimApplyCommands).
+  // Web code must not call anim.setAnim/setPalette*, nor write customColors,
+  // customPalette or rounds directly once the engine runs.
+  EngineMailbox &commands;
 };
 
 void LoadConfig(GarlandApp &app);

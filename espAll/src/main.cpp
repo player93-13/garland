@@ -10,6 +10,7 @@
 #include "anim.h"
 #include "config.h"
 #include "web.h"
+#include "engine_commands.h"
 #include <ArduinoOTA.h>
 
 typedef signed char         sint8_t;
@@ -26,6 +27,18 @@ extern uint16_t rounds_count;
 
 WiFiManager wm;
 
+// Web tasks -> engine thread command slot (race fix, engine_commands.h).
+static EngineMailbox engineCommands;
+
+// Wiring: references only, no copies. Function-local static (built on first
+// call from setup(), after all globals exist) instead of file scope: avoids
+// the cross-TU static init order on anim.videoExchange().
+static GarlandApp &App()
+{
+  static GarlandApp app{anim, State, PalCustom, PalCustom_, rounds, rounds_count, anim.videoExchange(), engineCommands};
+  return app;
+}
+
 void setup() {
   // Composition root, top to bottom (E3): Serial -> power -> WiFiManager
   // autoConnect -> LittleFS.begin() (checked) -> config -> engine -> web -> OTA.
@@ -37,8 +50,7 @@ void setup() {
   pinMode(PIN_PS_ON, OUTPUT);
   digitalWrite(PIN_PS_ON, HIGH);
 
-  // Wiring: references only, no copies.
-  static GarlandApp app{anim, State, PalCustom, PalCustom_, rounds, rounds_count, anim.videoExchange()};
+  GarlandApp &app = App();
 
   // 3. WiFi (saved credentials, otherwise the GarlandSetup config portal)
   //wm.resetSettings();
@@ -73,6 +85,7 @@ void setup() {
 
 void loop(void) {
   //wm.process();
+  AnimApplyCommands(App()); // web commands land between frames, on this thread only
   anim.run();
   ArduinoOTA.handle();
 }
