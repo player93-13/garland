@@ -314,7 +314,8 @@ void handleCalibrateBody(AsyncWebServerRequest *request, uint8_t *data, size_t l
 
   // Parse into web-side staging; the engine's rounds are replaced by loop()
   // through the mailbox, never written from this task.
-  static TreeRound staging[kRoundsCapacity];
+  // Allocated once on first use (ESP32-S2 static DRAM is full).
+  static TreeRound *staging = new TreeRound[kRoundsCapacity];
   uint16_t newCount = 0;
   if (!parseCalibrationText(calibrateBody.text(), calibrateBody.length(), staging, kRoundsCapacity, newCount))
   {

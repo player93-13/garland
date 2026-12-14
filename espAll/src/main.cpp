@@ -27,15 +27,15 @@ extern uint16_t rounds_count;
 
 WiFiManager wm;
 
-// Web tasks -> engine thread command slot (race fix, engine_commands.h).
-static EngineMailbox engineCommands;
-
 // Wiring: references only, no copies. Function-local static (built on first
 // call from setup(), after all globals exist) instead of file scope: avoids
 // the cross-TU static init order on anim.videoExchange().
+// The command mailbox (~1.7 KB, engine_commands.h) is allocated once on the
+// heap at boot: ESP32-S2 static DRAM (dram0_0_seg) has no room left for it.
 static GarlandApp &App()
 {
-  static GarlandApp app{anim, State, PalCustom, PalCustom_, rounds, rounds_count, anim.videoExchange(), engineCommands};
+  static EngineMailbox *commands = new EngineMailbox();
+  static GarlandApp app{anim, State, PalCustom, PalCustom_, rounds, rounds_count, anim.videoExchange(), *commands};
   return app;
 }
 
