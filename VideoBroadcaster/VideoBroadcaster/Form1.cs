@@ -20,15 +20,59 @@ namespace VideoBroadcaster
         private int _frame;
         private int _totalFrames;
 
+        private static string SettingsPath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VideoBroadcaster",
+            "settings.json");
+
         public Form1()
         {
             InitializeComponent();
             pictureBox1.Width = width;
             pictureBox1.Height = height;
+            ApplySettings(SettingsStore.Load(SettingsPath));
         }
+
+        private void ApplySettings(BroadcasterSettings settings)
+        {
+            textBox1.Text = settings.Address;
+            _bounds = new Rectangle(settings.BoundsX, settings.BoundsY, settings.BoundsWidth, settings.BoundsHeight);
+            trackBar1.Value = settings.Brightness;
+            label10.Text = settings.Brightness.ToString(CultureInfo.InvariantCulture);
+            checkBox3.Checked = settings.FlipHorizontally;
+            chb_fpsLimit.Checked = settings.FpsLimitEnabled;
+            tb_fpsLimit.Text = settings.FpsLimitText;
+            // Порядок важен: обработчик checkBox2 выставляет checkBox1.Enabled.
+            checkBox2.Checked = settings.PreviewEnabled;
+            checkBox1.Checked = settings.PreviewShowResult;
+        }
+
+        private BroadcasterSettings CollectSettings() => new()
+        {
+            Address = textBox1.Text,
+            BoundsX = _bounds.X,
+            BoundsY = _bounds.Y,
+            BoundsWidth = _bounds.Width,
+            BoundsHeight = _bounds.Height,
+            Brightness = trackBar1.Value,
+            FlipHorizontally = checkBox3.Checked,
+            FpsLimitEnabled = chb_fpsLimit.Checked,
+            FpsLimitText = tb_fpsLimit.Text,
+            PreviewEnabled = checkBox2.Checked,
+            PreviewShowResult = checkBox1.Checked,
+        };
 
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
+            try
+            {
+                SettingsStore.Save(SettingsPath, CollectSettings());
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Не падаем при закрытии, если настройки сохранить не удалось.
+            }
+
             _cts?.Cancel();
             base.OnFormClosing(e);
         }
