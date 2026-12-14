@@ -4,6 +4,7 @@
 #include "anim.h"
 #include "config.h"
 #include "validate.h"
+#include "engine_commands.h"
 
 Color PalCustom_[kCustomPaletteCapacity];
 Palette PalCustom = { 1, PalCustom_ };
@@ -207,6 +208,47 @@ void AnimSetup(GarlandApp &app)
   app.anim.setAnim((byte)clampAnimId(app.state.animId, kKnownAnimIds, 17, 101), bootParams);
   app.anim.setPaletteById(resolvePaletteIndex(app.state.palId, PALS, PALCUSTOM_ID));
   app.anim.doSetUp();
+}
+
+void AnimApplyCommands(GarlandApp &app)
+{
+  // Engine thread only. Data (custom colors, rounds) is copied straight into
+  // engine storage under the mailbox lock; the effect switch (setup, buffer
+  // swap, possible LoadCalibration file read) runs after the lock is released.
+  bool hasEffect = false;
+  bool setPalette = true;
+  int animId = 101;
+  int palIndex = 0;
+  float speed = kSpeedDefault;
+
+  bool consumed = app.commands.consume([&](const EngineCommand &cmd) {
+    if (cmd.hasCustomPalette)
+    {
+      for (int i = 0; i < cmd.customCount; i++)
+        app.customColors[i] = cmd.customColors[i];
+      app.customPalette.numColors = cmd.customCount;
+    }
+    if (cmd.hasRounds)
+    {
+      for (uint16_t i = 0; i < cmd.roundsCount; i++)
+        app.rounds[i] = cmd.rounds[i];
+      app.roundsCount = cmd.roundsCount;
+    }
+    hasEffect = cmd.hasEffect;
+    setPalette = cmd.setPalette;
+    animId = cmd.animId;
+    palIndex = cmd.palIndex;
+    speed = cmd.speed;
+  });
+
+  if (!consumed || !hasEffect)
+    return;
+
+  EffectParams params;
+  params.speed = speed; // clamped by setAnim
+  app.anim.setAnim((byte)animId, params);
+  if (setPalette)
+    app.anim.setPaletteById(palIndex);
 }
 
 Color Anim::leds1[LEDS_ALL];

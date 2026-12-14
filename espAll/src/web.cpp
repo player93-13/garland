@@ -15,6 +15,7 @@
 #include "web.h"
 #include "validate.h"
 #include "storage_parse.h"
+#include "engine_commands.h"
 
 #define JSONpalFile "/pallete.json"
 
@@ -115,11 +116,9 @@ void onWsEvent(AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventTyp
 
 void wsRunColor(Color _c)
 {
-  g_app->customPalette.numColors = 1;
-  g_app->customColors[0] = _c;
-
-  g_app->anim.setAnim(ANIM_FILL_ID);
-  g_app->anim.setPaletteById(PALCUSTOM_ID);
+  // Engine thread applies both in one frame (engine_commands.h).
+  g_app->commands.postCustomPalette(&_c, 1);
+  g_app->commands.postEffect(ANIM_FILL_ID, PALCUSTOM_ID, kSpeedDefault);
 }
 
 // Single read/write path for pallete.json (E3): every operation reads the
@@ -158,12 +157,14 @@ static bool writePaletteDocument(JsonDocument &doc)
 
 void loadCustomPal(GarlandApp &app, int pId)
 {
+  app.customPalette.numColors = readCustomPal(pId, app.customColors, kCustomPaletteCapacity);
+}
+
+int readCustomPal(int pId, Color *out, int capacity)
+{
   JsonDocument _doc;
   if (!readPaletteDocument(_doc))
-  {
-    app.customPalette.numColors = 0; // B16 guard yields black instead of a stale palette
-    return;
-  }
+    return 0; // B16 guard yields black instead of a stale palette
   int pindex = -1;
   for (int i = 0; i < _doc.size(); i++)
   {
@@ -175,13 +176,9 @@ void loadCustomPal(GarlandApp &app, int pId)
     }
   }
   if (pindex == -1)
-  {
-    app.customPalette.numColors = 0; // B16 guard yields black instead of a stale palette
-    return;
-  }
+    return 0; // B16 guard yields black instead of a stale palette
 
-  int leng = clampCustomColorCount((int)_doc[pindex]["colors"].size(), kCustomPaletteCapacity); // B4
-  app.customPalette.numColors = leng;
+  int leng = clampCustomColorCount((int)_doc[pindex]["colors"].size(), capacity); // B4
   for (int j = 0; j < leng; j++)
   {
     char str[7];
@@ -199,8 +196,9 @@ void loadCustomPal(GarlandApp &app, int pId)
     _c.g = color[1];
     _c.b = color[2];
 
-    app.customColors[j] = _c;
+    out[j] = _c;
   }
+  return leng;
 }
 
 void handleSendCommand(AsyncWebServerRequest *request)
@@ -226,12 +224,14 @@ void handleSendCommand(AsyncWebServerRequest *request)
 
     if (pId > kCustomPaletteIdThreshold)
     {
-      loadCustomPal(*g_app, pId);
+      Color colors[kCustomPaletteCapacity]; // 192 B on the AsyncTCP stack
+      int count = readCustomPal(pId, colors, kCustomPaletteCapacity);
+      g_app->commands.postCustomPalette(colors, count);
       pId = PALCUSTOM_ID;
     }
 
-    g_app->anim.setAnim(aId, params);
-    g_app->anim.setPaletteById(pId);
+    // Applied by loop() at the start of the next frame (no engine access here).
+    g_app->commands.postEffect(aId, pId, params.speed);
 
     request->send(200);
     return;
@@ -312,14 +312,18 @@ void handleCalibrateBody(AsyncWebServerRequest *request, uint8_t *data, size_t l
     return; // remaining chunks of this body are dropped silently
   }
 
-  uint16_t newCount = g_app->roundsCount;
-  if (!parseCalibrationText(calibrateBody.text(), calibrateBody.length(), g_app->rounds, kRoundsCapacity, newCount))
+  // Parse into web-side staging; the engine's rounds are replaced by loop()
+  // through the mailbox, never written from this task.
+  // Allocated once on first use (ESP32-S2 static DRAM is full).
+  static TreeRound *staging = new TreeRound[kRoundsCapacity];
+  uint16_t newCount = 0;
+  if (!parseCalibrationText(calibrateBody.text(), calibrateBody.length(), staging, kRoundsCapacity, newCount))
   {
     calibrateBody.reset();
     request->send(400); // keep previous rounds/calibration on corrupt body (B15)
     return;
   }
-  g_app->roundsCount = newCount;
+  g_app->commands.postRounds(staging, newCount);
 
   if (request->url() == "/calibrate_save")
   {
@@ -330,7 +334,8 @@ void handleCalibrateBody(AsyncWebServerRequest *request, uint8_t *data, size_t l
   }
 
   calibrateBody.reset();
-  g_app->anim.setAnim(ANIM_CALIBRATE_ID);
+  // Effect only: the palette stays as is (former setAnim without setPalette).
+  g_app->commands.postEffect(ANIM_CALIBRATE_ID, 0, kSpeedDefault, false);
   request->send(200);
 }
 

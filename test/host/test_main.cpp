@@ -3,6 +3,7 @@
 #include <cstring>
 #include <initializer_list>
 #include <memory>
+#include <mutex> // before color.h: engine_commands.h pulls <chrono>, poisoned by shim min/max macros
 #include <string> // before color.h: Arduino shim min/max macros poison later <string> includes
 #include <vector>
 #include "color.h"
@@ -11,6 +12,7 @@
 #include "anim.h"
 #include "config.h"
 #include "storage_parse.h"
+#include "engine_commands.h"
 
 // --- Honest stubs for Video/Calibrate host contracts (no config.cpp on host) ---
 TreeRound rounds[256] = {{10, 3, 2}};
@@ -655,6 +657,45 @@ static void testSnowSpeedPin()
   assert(travelledPx > 35.0f && travelledPx < 48.0f);
 }
 
+static void testEngineMailbox()
+{
+  // Race fix: web tasks post, loop consumes; latest wins per field group.
+  static EngineMailbox mb; // ~1.7 KB slot, keep off the test stack
+  int calls = 0;
+  assert(!mb.consume([&](const EngineCommand &) { calls++; }));
+  assert(calls == 0);
+
+  // Calibrate upload then an effect switch: rounds survive the later post.
+  TreeRound r[2] = {{10, 3, 2}, {20, 5, 4}};
+  mb.postRounds(r, 2);
+  mb.postEffect(ANIM_CALIBRATE_ID, 0, kSpeedDefault, false);
+  mb.postEffect(3, 2, 2.0f); // newer effect wins, palette applied again
+  Color c[2] = {Color(0x112233), Color(0x445566)};
+  mb.postCustomPalette(c, 2);
+  bool ok = mb.consume([&](const EngineCommand &cmd) {
+    calls++;
+    assert(cmd.hasRounds && cmd.roundsCount == 2 && cmd.rounds[1].r_width == 20);
+    assert(cmd.hasEffect && cmd.animId == 3 && cmd.palIndex == 2 && cmd.setPalette);
+    assert(cmd.speed == 2.0f);
+    assert(cmd.hasCustomPalette && cmd.customCount == 2 && eq(cmd.customColors[1], Color(0x445566)));
+  });
+  assert(ok && calls == 1);
+  // Slot is cleared after consume.
+  assert(!mb.consume([&](const EngineCommand &) { calls++; }));
+  assert(calls == 1);
+
+  // Clamps: custom colors to capacity, rounds to capacity.
+  static Color many[kCustomPaletteCapacity + 10];
+  mb.postCustomPalette(many, kCustomPaletteCapacity + 10);
+  static TreeRound manyRounds[kRoundsCapacity];
+  mb.postRounds(manyRounds, (uint16_t)(kRoundsCapacity + 5));
+  mb.consume([&](const EngineCommand &cmd) {
+    assert(!cmd.hasEffect);
+    assert(cmd.customCount == kCustomPaletteCapacity);
+    assert(cmd.roundsCount == kRoundsCapacity);
+  });
+}
+
 int main()
 {
   testColor();
@@ -669,6 +710,7 @@ int main()
   testInvariants();
   testVideoExchange();
   testSnowSpeedPin();
+  testEngineMailbox();
   std::printf("host tests OK\n");
   return 0;
 }
