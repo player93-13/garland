@@ -31,6 +31,33 @@ namespace VideoBroadcaster
             pictureBox1.Width = width;
             pictureBox1.Height = height;
             ApplySettings(SettingsStore.Load(SettingsPath));
+
+            // Кнопка добавлена кодом, а не в дизайнере: в правой колонке между
+            // полем адреса и кнопкой connect было свободное место (y=164).
+            Button selectRegionButton = new()
+            {
+                Text = "Выбрать область",
+                Location = new Point(338, 164),
+                Size = new Size(167, 23),
+            };
+            selectRegionButton.Click += SelectRegionButton_Click;
+            Controls.Add(selectRegionButton);
+        }
+
+        private void SelectRegionButton_Click(object? sender, EventArgs e)
+        {
+            Rectangle virtualScreen = SystemInformation.VirtualScreen;
+            using Bitmap screenshot = new(virtualScreen.Width, virtualScreen.Height);
+            using (Graphics g = Graphics.FromImage(screenshot))
+            {
+                g.CopyFromScreen(virtualScreen.Location, Point.Empty, virtualScreen.Size);
+            }
+
+            using RegionSelectionForm selection = new(screenshot, virtualScreen);
+            if (selection.ShowDialog(this) == DialogResult.OK)
+            {
+                _bounds = selection.SelectedBounds;
+            }
         }
 
         private void ApplySettings(BroadcasterSettings settings)
