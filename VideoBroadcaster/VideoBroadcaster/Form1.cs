@@ -1,124 +1,114 @@
-using System.ComponentModel.Design;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using VideoBroadcaster.Core;
 
 namespace VideoBroadcaster
 {
     public partial class Form1 : Form
     {
+        private const int width = 32 * 10;
+        private const int height = 28 * 10;
+
+        private readonly ScreenCapture _capture = new();
+        private readonly UdpFrameSender _sender = new();
+        private readonly FramePacer _pacer = new();
+        private readonly byte[] _frameBytes = new byte[FrameConverter.FrameByteCount];
+
+        private Rectangle _bounds = new(600, 0, width, height);
+        private CancellationTokenSource? _cts;
+        private int _frame;
+        private int _totalFrames;
+
         public Form1()
         {
             InitializeComponent();
             pictureBox1.Width = width;
             pictureBox1.Height = height;
-
-            gr_result.CompositingMode = CompositingMode.SourceCopy;
-            gr_result.CompositingQuality = CompositingQuality.HighQuality;
-            gr_result.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            gr_result.SmoothingMode = SmoothingMode.HighQuality;
-            gr_result.PixelOffsetMode = PixelOffsetMode.HighQuality;
         }
 
-        static Bitmap result_btmp = new(out_display_width, out_display_height);
-        static Graphics gr_result = Graphics.FromImage(result_btmp);
-        static byte[] result_btmp_arr = new byte[out_display_width * out_display_height * 3];
-        bool WSconnected;
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            _cts?.Cancel();
+            base.OnFormClosing(e);
+        }
 
-        Socket s = new(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-        IPAddress broadcast;
-        IPEndPoint ep;
-
-        const int out_display_width = 16;
-        const int out_display_height = 28;
-        const int width = 32 * 10;
-        const int height = 28 * 10;
-
-        private Rectangle bounds = new(600, 0, width, height);
-        private bool Runing = true;
-        private Task DrawTask = Task.CompletedTask;
-        int _frame;
-        int _totalframes;
-
-        protected async Task DrawAsync()
+        private async Task DrawLoopAsync(CancellationToken cancellationToken)
         {
             using Bitmap screen = new(width, height);
-            using Graphics gr_screen = Graphics.FromImage(screen);
-            gr_screen.CompositingMode = CompositingMode.SourceCopy;
-            gr_screen.CompositingQuality = CompositingQuality.HighSpeed;
-            gr_screen.InterpolationMode = InterpolationMode.Low;
-            gr_screen.SmoothingMode = SmoothingMode.HighSpeed;
-            gr_screen.PixelOffsetMode = PixelOffsetMode.HighSpeed;
+            using Graphics grScreen = Graphics.FromImage(screen);
+            grScreen.CompositingMode = System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+            grScreen.CompositingQuality = System.Drawing.Drawing2D.CompositingQuality.HighSpeed;
+            grScreen.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Low;
+            grScreen.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighSpeed;
+            grScreen.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighSpeed;
 
-            using var wrapMode = new ImageAttributes();
-            wrapMode.SetWrapMode(WrapMode.TileFlipXY);
-            Task delay = Task.CompletedTask;
-            Task send = Task.CompletedTask;
-            while (Runing)
+            try
             {
-                if (WSconnected)
+                while (!cancellationToken.IsCancellationRequested)
                 {
-                    send = s.SendToAsync(result_btmp_arr, ep);
-                }
+                    _capture.CaptureInto(
+                        _bounds,
+                        _frameBytes,
+                        flipHorizontally: checkBox3.Checked,
+                        brightness: trackBar1.Value,
+                        maxBrightness: trackBar1.Maximum);
 
-                using Bitmap source = new(bounds.Width, bounds.Height);
-                using Graphics gr_source = Graphics.FromImage(source);
-                gr_source.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
-                gr_result.DrawImage(source, new Rectangle(0, 0, out_display_width, out_display_height + 3), 0, 0, source.Width, source.Height, GraphicsUnit.Pixel, wrapMode);
-                result_btmp_arr = ImageToByte(result_btmp, checkBox3.Checked, trackBar1.Value, trackBar1.Maximum);
-                _frame++; _totalframes++;
-
-                if (checkBox2.Checked)
-                {
-                    if (checkBox1.Checked)
+                    try
                     {
-                        gr_screen.DrawImage(result_btmp, new Rectangle(0, 0, width, height), 0, 0, result_btmp.Width, result_btmp.Height, GraphicsUnit.Pixel, wrapMode);
+                        // Отправляется текущий кадр; буфер можно переиспользовать,
+                        // потому что отправка ожидается здесь же.
+                        await _sender.SendAsync(_frameBytes, cancellationToken);
                     }
-                    else
+                    catch (SocketException ex)
                     {
-                        gr_screen.DrawImage(source, new Rectangle(0, 0, width, height), 0, 0, source.Width, source.Height, GraphicsUnit.Pixel, wrapMode);
+                        _sender.Disconnect();
+                        button2.Text = "connect";
+                        MessageBox.Show(this, ex.Message, "Ошибка отправки", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     }
 
-                    pictureBox1.Image = screen;
-                }
-
-                if (chb_fpsLimit.Checked && int.TryParse(tb_fpsLimit.Text, out int limit))
-                {
-                    var del = 1000 / (limit < 1 ? 1 : limit);
-                    await delay;
-                    if (del > 0)
+                    if (checkBox2.Checked)
                     {
-                        delay = Task.Delay(del < 1 ? 1 : del);
+                        if (checkBox1.Checked)
+                        {
+                            grScreen.DrawImage(_capture.ResultBitmap, new Rectangle(0, 0, width, height), 0, 0, _capture.ResultBitmap.Width, _capture.ResultBitmap.Height, GraphicsUnit.Pixel, _capture.WrapAttributes);
+                        }
+                        else
+                        {
+                            grScreen.DrawImage(_capture.SourceBitmap, new Rectangle(0, 0, width, height), 0, 0, _capture.SourceBitmap.Width, _capture.SourceBitmap.Height, GraphicsUnit.Pixel, _capture.WrapAttributes);
+                        }
+
+                        pictureBox1.Image = screen;
                     }
-                    
-                    await send;
+
+                    _frame++;
+                    _totalFrames++;
+
+                    await _pacer.WaitAsync(ReadFpsLimit(), cancellationToken);
                 }
-                else
-                {
-                    await Task.Yield();
-                    await send;
-                }
-                
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Нормальное завершение при закрытии формы.
+            }
+            finally
+            {
+                _capture.Dispose();
+                _sender.Dispose();
+                _pacer.Dispose();
             }
         }
 
-        public static byte[] ImageToByte(Bitmap img, bool flipHorizontally, int brightness, int maxBrightness)
+        private int? ReadFpsLimit()
         {
-            byte[] result = new byte[out_display_width * out_display_height * 3];
-            int k = 0;
-            for (int i = 0; i < img.Width; i++)
+            if (!chb_fpsLimit.Checked)
             {
-                for (int j = 0; j < img.Height; j++)
-                {
-                    var c = img.GetPixel(flipHorizontally ? img.Width - 1 - i : i, j);
-                    result[k++] = (byte)(brightness * c.R / maxBrightness);
-                    result[k++] = (byte)(brightness * c.G / maxBrightness);
-                    result[k++] = (byte)(brightness * c.B / maxBrightness);
-                }
+                return null;
             }
 
-            return result;
+            return int.TryParse(tb_fpsLimit.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int limit)
+                ? limit
+                : null;
         }
 
         private void Form1_KeyDown(object sender, KeyEventArgs e)
@@ -126,24 +116,24 @@ namespace VideoBroadcaster
             switch (e.KeyCode)
             {
                 case Keys.D:
-                    bounds = new Rectangle(bounds.X + 1, bounds.Y, bounds.Width, bounds.Height);
+                    _bounds = new Rectangle(_bounds.X + 1, _bounds.Y, _bounds.Width, _bounds.Height);
                     break;
                 case Keys.A:
-                    bounds = new Rectangle(bounds.X - 1, bounds.Y, bounds.Width, bounds.Height);
+                    _bounds = new Rectangle(_bounds.X - 1, _bounds.Y, _bounds.Width, _bounds.Height);
                     break;
                 case Keys.W:
-                    bounds = new Rectangle(bounds.X, bounds.Y - 1, bounds.Width, bounds.Height);
+                    _bounds = new Rectangle(_bounds.X, _bounds.Y - 1, _bounds.Width, _bounds.Height);
                     break;
                 case Keys.S:
-                    bounds = new Rectangle(bounds.X, bounds.Y + 1, bounds.Width, bounds.Height);
+                    _bounds = new Rectangle(_bounds.X, _bounds.Y + 1, _bounds.Width, _bounds.Height);
                     break;
                 case Keys.Add:
-                    bounds = new Rectangle(bounds.X, bounds.Y, (int)(bounds.Width * 1.1), (int)(bounds.Height * 1.1));
+                    _bounds = new Rectangle(_bounds.X, _bounds.Y, (int)(_bounds.Width * 1.1), (int)(_bounds.Height * 1.1));
                     break;
                 case Keys.Subtract:
-                    if (bounds.Width > 19)
+                    if (_bounds.Width > 19)
                     {
-                        bounds = new Rectangle(bounds.X, bounds.Y, (int)(bounds.Width * 0.9), (int)(bounds.Height * 0.9));
+                        _bounds = new Rectangle(_bounds.X, _bounds.Y, (int)(_bounds.Width * 0.9), (int)(_bounds.Height * 0.9));
                     }
                     break;
 
@@ -154,20 +144,26 @@ namespace VideoBroadcaster
 
         private void Form1_Shown(object sender, EventArgs e)
         {
-            Runing = true;
-            DrawTask = DrawAsync();
-            ShowFpsAsync();
-            //await DrawTask;
+            _cts = new CancellationTokenSource();
+            _ = DrawLoopAsync(_cts.Token);
+            _ = ShowFpsAsync(_cts.Token);
         }
 
-        private async void ShowFpsAsync()
+        private async Task ShowFpsAsync(CancellationToken cancellationToken)
         {
-            while (true)
+            try
             {
-                await Task.Delay(1000);
-                label2.Text = _frame.ToString();
-                _frame = 0;
-                label5.Text = _totalframes.ToString();
+                while (!cancellationToken.IsCancellationRequested)
+                {
+                    await Task.Delay(1000, cancellationToken);
+                    label2.Text = _frame.ToString(CultureInfo.InvariantCulture);
+                    _frame = 0;
+                    label5.Text = _totalFrames.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Нормальное завершение при закрытии формы.
             }
         }
 
@@ -178,24 +174,27 @@ namespace VideoBroadcaster
 
         private void button2_Click(object sender, EventArgs e)
         {
-            if (!WSconnected)
+            if (!_sender.IsConnected)
             {
-                var addr = textBox1.Text.Trim().Split(':');
-                broadcast = IPAddress.Parse(addr[0]);
-                ep = new(broadcast, addr.Length > 1 ? int.Parse(addr[1]) : 80);
-                WSconnected = true;
+                if (!UdpEndpointParser.TryParse(textBox1.Text, out IPEndPoint? endpoint, out string? error))
+                {
+                    MessageBox.Show(this, error, "Адрес устройства", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                _sender.Connect(endpoint!);
                 button2.Text = "disconnect";
             }
             else
             {
-                WSconnected = false;
+                _sender.Disconnect();
                 button2.Text = "connect";
             }
         }
 
         private void trackBar1_Scroll(object sender, EventArgs e)
         {
-            label10.Text = trackBar1.Value.ToString();
+            label10.Text = trackBar1.Value.ToString(CultureInfo.InvariantCulture);
         }
     }
 }
