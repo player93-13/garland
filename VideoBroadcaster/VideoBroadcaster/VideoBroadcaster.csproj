@@ -13,4 +13,8 @@
     <Folder Include="Properties\" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\VideoBroadcaster.Core\VideoBroadcaster.Core.csproj" />
+  </ItemGroup>
+
 </Project>
