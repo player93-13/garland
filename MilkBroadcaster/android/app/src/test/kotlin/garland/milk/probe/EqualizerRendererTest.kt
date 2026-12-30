@@ -1,0 +1,77 @@
+package garland.milk.probe
+
+import kotlin.math.PI
+import kotlin.math.sin
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EqualizerRendererTest {
+    private val size = 1024
+    private val rate = 48_000
+
+    private fun tone(hz: Double) =
+        FloatArray(size) { (0.5 * sin(2 * PI * hz * it / rate)).toFloat() }
+
+    private fun lit(frame: ByteArray, x: Int, y: Int): Boolean {
+        val at = WallFrame.offset(x, y)
+        return (0..2).any { frame[at + it].toInt() != 0 }
+    }
+
+    private fun height(frame: ByteArray, x: Int) = (0 until WallFrame.HEIGHT).count { lit(frame, x, it) }
+
+    private fun tallest(frame: ByteArray) = (0 until WallFrame.WIDTH).maxBy { height(frame, it) }
+
+    @Test
+    fun frameMatchesFirmwareLayout() {
+        assertEquals(1344, WallFrame.BYTES)
+        assertEquals(3, WallFrame.offset(0, 1))
+        assertEquals(28 * 3, WallFrame.offset(1, 0))
+        assertEquals(1344, EqualizerRenderer(size, rate).render(tone(440.0), 1f).size)
+    }
+
+    @Test
+    fun spectrumSpansWholeWall() {
+        assertEquals(0, tallest(EqualizerRenderer(size, rate).render(tone(50.0), 1f)))
+        assertEquals(15, tallest(EqualizerRenderer(size, rate).render(tone(10_000.0), 1f)))
+    }
+
+    @Test
+    fun barsGrowFromBottomAndFirstColumnIsRed() {
+        val frame = EqualizerRenderer(size, rate).render(tone(50.0), 1f)
+        val bottom = WallFrame.offset(0, WallFrame.HEIGHT - 1)
+        assertEquals(255, frame[bottom].toInt() and 0xFF)
+        assertEquals(0, frame[bottom + 1].toInt())
+        assertEquals(0, frame[bottom + 2].toInt())
+        val quiet = (0 until WallFrame.WIDTH).first { height(frame, it) in 1 until WallFrame.HEIGHT }
+        assertTrue(lit(frame, quiet, WallFrame.HEIGHT - 1))
+        assertTrue(!lit(frame, quiet, 0))
+    }
+
+    @Test
+    fun brightnessLimitsEveryByte() {
+        val frame = EqualizerRenderer(size, rate).render(tone(1000.0), 0.4f)
+        assertEquals(102, frame.maxOf { it.toInt() and 0xFF })
+    }
+
+    @Test
+    fun silenceFadesToBlack() {
+        val renderer = EqualizerRenderer(size, rate)
+        renderer.render(tone(1000.0), 1f)
+        var frame = ByteArray(0)
+        repeat(20) { frame = renderer.render(FloatArray(size), 1f) }
+        assertTrue(frame.all { it.toInt() == 0 })
+    }
+
+    @Test
+    fun statsSeparateSilentAndStaleWindows() {
+        val stats = ProbeStats()
+        stats.addPoll(isFresh = true, windowPeak = 0.5f)
+        stats.addPoll(isFresh = false, windowPeak = 0f)
+        stats.addSent()
+        assertEquals(
+            "новых окон 1/с, пустых 50%, пик 0.50, кадров на стену 1/с",
+            stats.describe(1.0),
+        )
+    }
+}

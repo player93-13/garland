@@ -1,0 +1,261 @@
+package garland.milk.probe
+
+import android.Manifest
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Window
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+
+class MainActivity : Activity() {
+    private val handler = Handler(Looper.getMainLooper())
+    private val preferences by lazy { getSharedPreferences("probe", MODE_PRIVATE) }
+
+    private lateinit var sources: RadioGroup
+    private lateinit var host: EditText
+    private lateinit var label: EditText
+    private lateinit var toggle: Button
+    private lateinit var status: TextView
+    private lateinit var results: TextView
+    private lateinit var preview: PreviewView
+
+    private val refresh = object : Runnable {
+        override fun run() {
+            showState()
+            handler.postDelayed(this, 33)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(buildLayout())
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.post(refresh)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(refresh)
+        super.onPause()
+    }
+
+    private fun buildLayout(): ScrollView {
+        val padding = dp(16)
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(padding, padding, padding, padding)
+        }
+
+        sources = RadioGroup(this)
+        SourceKind.entries.forEach { kind ->
+            sources.addView(RadioButton(this).apply {
+                id = kind.ordinal + 1
+                text = kind.title
+            })
+        }
+        sources.check(SourceKind.VISUALIZER.ordinal + 1)
+        column.addView(sources)
+
+        host = EditText(this).apply {
+            hint = "IP гирлянды (пусто — без отправки)"
+            inputType = InputType.TYPE_CLASS_PHONE
+            setText(preferences.getString(KEY_HOST, ""))
+        }
+        column.addView(host)
+
+        label = EditText(this).apply {
+            hint = "Что проверяем: плеер, условия"
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        column.addView(label)
+
+        column.addView(TextView(this).apply { text = "Яркость" })
+        ProbeState.brightness = preferences.getInt(KEY_BRIGHTNESS, 40) / 100f
+        column.addView(SeekBar(this).apply {
+            max = 100
+            progress = (ProbeState.brightness * 100).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                    ProbeState.brightness = value / 100f
+                }
+
+                override fun onStartTrackingTouch(bar: SeekBar) = Unit
+
+                override fun onStopTrackingTouch(bar: SeekBar) {
+                    preferences.edit().putInt(KEY_BRIGHTNESS, bar.progress).apply()
+                }
+            })
+        })
+
+        toggle = Button(this).apply { setOnClickListener { onToggle() } }
+        column.addView(toggle)
+
+        status = TextView(this)
+        column.addView(status)
+
+        preview = PreviewView(this)
+        column.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(420)))
+
+        column.addView(Button(this).apply {
+            text = "Скопировать отчёт"
+            setOnClickListener { copyReport() }
+        })
+        results = TextView(this).apply { setTextIsSelectable(true) }
+        column.addView(results)
+
+        return ScrollView(this).apply {
+            addView(column)
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() or
+                        WindowInsets.Type.displayCutout() or
+                        WindowInsets.Type.ime(),
+                )
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsets.CONSUMED
+            }
+        }
+    }
+
+    private fun onToggle() {
+        if (ProbeState.running) {
+            ProbeService.stop(this)
+            return
+        }
+
+        val address = host.text.toString().trim()
+        if (address.isNotEmpty() && WallSender.parse(address) == null) {
+            host.error = "Нужен IPv4-адрес, например 192.168.1.50"
+            return
+        }
+        preferences.edit().putString(KEY_HOST, address).apply()
+
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS),
+                REQUEST_PERMISSIONS,
+            )
+            return
+        }
+        begin()
+    }
+
+    private fun begin() {
+        if (selectedKind() == SourceKind.PLAYBACK) {
+            // Сразу просим весь экран: «одно приложение» может отрезать звук плеера.
+            val intent = getSystemService(MediaProjectionManager::class.java)
+                .createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, REQUEST_PROJECTION)
+        } else {
+            startProbe(null)
+        }
+    }
+
+    private fun startProbe(consent: Intent?) {
+        ProbeState.error = null
+        ProbeService.start(
+            this,
+            selectedKind(),
+            host.text.toString().trim(),
+            label.text.toString().trim(),
+            consent,
+        )
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, grants: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, grants)
+        if (code != REQUEST_PERMISSIONS) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            begin()
+        } else {
+            ProbeState.error = "Без разрешения на микрофон Android не отдаёт звук ни одному источнику"
+        }
+    }
+
+    @Deprecated("Без AndroidX другого способа нет")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQUEST_PROJECTION) return
+        if (resultCode == RESULT_OK && data != null) {
+            startProbe(data)
+        } else {
+            ProbeState.error = "Захват не разрешён"
+        }
+    }
+
+    private fun showState() {
+        val running = ProbeState.running
+        toggle.show(if (running) "Стоп" else "Старт")
+        for (i in 0 until sources.childCount) sources.getChildAt(i).isEnabled = !running
+        host.isEnabled = !running
+        label.isEnabled = !running
+
+        val snapshot = ProbeState.snapshot
+        val music = getSystemService(AudioManager::class.java).isMusicActive
+        status.show(buildString {
+            append("Музыка по данным системы: ").append(if (music) "играет" else "нет")
+            if (snapshot != null) {
+                append("\nСейчас: ").append(snapshot.lastSecond)
+                append("\nВсего: ").append(snapshot.total)
+                snapshot.networkError?.let { append("\nСеть: ").append(it) }
+            }
+            ProbeState.error?.let { append("\nОшибка: ").append(it) }
+        })
+        results.show(ProbeState.results().joinToString("\n\n"))
+        preview.invalidate()
+    }
+
+    /** Лишний setText 30 раз в секунду сбивал бы выделение и раскладку. */
+    private fun TextView.show(value: String) {
+        if (text.toString() != value) text = value
+    }
+
+    private fun copyReport() {
+        val lines = ProbeState.results()
+        if (lines.isEmpty()) {
+            Toast.makeText(this, "Сначала запусти и останови хотя бы один замер", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val report = "${Build.MODEL}, Android ${Build.VERSION.RELEASE} (${Build.DISPLAY})\n" +
+            lines.joinToString("\n")
+        getSystemService(ClipboardManager::class.java)
+            .setPrimaryClip(ClipData.newPlainText("Milk Probe", report))
+    }
+
+    private fun selectedKind(): SourceKind = SourceKind.entries[sources.checkedRadioButtonId - 1]
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private companion object {
+        const val KEY_HOST = "host"
+        const val KEY_BRIGHTNESS = "brightness"
+        const val REQUEST_PERMISSIONS = 1
+        const val REQUEST_PROJECTION = 2
+    }
+}
