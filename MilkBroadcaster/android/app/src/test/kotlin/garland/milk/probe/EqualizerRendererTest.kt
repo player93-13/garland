@@ -66,12 +66,23 @@ class EqualizerRendererTest {
     @Test
     fun statsSeparateSilentAndStaleWindows() {
         val stats = ProbeStats()
-        stats.addPoll(isFresh = true, windowPeak = 0.5f)
-        stats.addPoll(isFresh = false, windowPeak = 0f)
+        stats.addPoll(isFresh = true, windowPeak = 0.5f, windowRms = 0.1f)
+        stats.addPoll(isFresh = false, windowPeak = 0f, windowRms = 0f)
         stats.addSent()
         assertEquals(
-            "новых окон 1/с, пустых 50%, пик 0.50, кадров на стену 1/с",
+            "новых окон 1/с, пустых 50%, пик 0.50, динамика 0 дБ, кадров на стену 1/с",
             stats.describe(1.0),
         )
+    }
+
+    @Test
+    fun dynamicsShowBeatAndIgnoreSilence() {
+        val stats = ProbeStats()
+        repeat(50) {
+            stats.addPoll(isFresh = true, windowPeak = 0.9f, windowRms = 0.5f)
+            stats.addPoll(isFresh = true, windowPeak = 0.1f, windowRms = 0.05f)
+            stats.addPoll(isFresh = false, windowPeak = 0f, windowRms = 0f)
+        }
+        assertEquals(20, stats.dynamicsDb())
     }
 }

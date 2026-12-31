@@ -31,6 +31,12 @@ fun peakOf(window: FloatArray): Float {
     return peak
 }
 
+fun rmsOf(window: FloatArray): Float {
+    var sum = 0f
+    for (sample in window) sum += sample * sample
+    return sqrt(sum / window.size)
+}
+
 /** Эквалайзер на 16 полос во всю стену. Размер окна должен быть степенью двойки. */
 class EqualizerRenderer(private val size: Int, private val sampleRate: Int) {
     private val hann = FloatArray(size) { (0.5 - 0.5 * cos(2.0 * PI * it / size)).toFloat() }

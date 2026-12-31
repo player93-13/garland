@@ -12,8 +12,8 @@ android {
         minSdk = 34
         // С target 37 для UDP в локальную сеть нужно разрешение ACCESS_LOCAL_NETWORK.
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.2"
     }
 
     compileOptions {

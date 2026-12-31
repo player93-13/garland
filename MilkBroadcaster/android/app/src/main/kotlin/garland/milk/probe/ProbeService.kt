@@ -103,8 +103,9 @@ class ProbeService : Service() {
         while (!stopping) {
             val fresh = source.poll(window)
             val peak = peakOf(window)
-            total.addPoll(fresh, peak)
-            second.addPoll(fresh, peak)
+            val rms = rmsOf(window)
+            total.addPoll(fresh, peak, rms)
+            second.addPoll(fresh, peak, rms)
 
             // Опрос 60 Гц, стена 30 кадров/с, как в VideoBroadcaster по умолчанию.
             if (tick++ % 2 == 0L) {

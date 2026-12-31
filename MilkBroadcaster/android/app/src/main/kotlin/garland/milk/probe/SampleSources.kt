@@ -44,9 +44,10 @@ class VisualizerSource : SampleSource {
             visualizer.setEnabled(false)
             val size = Visualizer.getCaptureSizeRange()[1]
             requireSuccess("setCaptureSize", visualizer.setCaptureSize(size))
+            // NORMALIZED растягивает каждый аудиобуфер до полной шкалы и стирает бит.
             requireSuccess(
                 "setScalingMode",
-                visualizer.setScalingMode(Visualizer.SCALING_MODE_NORMALIZED),
+                visualizer.setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED),
             )
             requireSuccess("setEnabled", visualizer.setEnabled(true))
             windowSize = size

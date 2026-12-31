@@ -1,6 +1,8 @@
 package garland.milk.probe
 
 import java.util.Locale
+import kotlin.math.log10
+import kotlin.math.roundToInt
 
 /** Счётчики одного замера. */
 class ProbeStats {
@@ -15,11 +17,32 @@ class ProbeStats {
     var peak = 0f
         private set
 
-    fun addPoll(isFresh: Boolean, windowPeak: Float) {
+    /** Громкость непустых окон, шаг 1 дБ: индекс 0 — это 0 дБ, дальше тише. */
+    private val loudness = IntArray(91)
+
+    fun addPoll(isFresh: Boolean, windowPeak: Float, windowRms: Float) {
         polls++
         if (isFresh) fresh++
-        if (windowPeak < SILENCE_PEAK) silent++
         peak = maxOf(peak, windowPeak)
+        if (windowPeak < SILENCE_PEAK) {
+            silent++
+        } else {
+            val db = (-20f * log10(windowRms)).roundToInt()
+            loudness[db.coerceIn(loudness.indices)]++
+        }
+    }
+
+    /** Разница громких и тихих окон (10-й и 90-й процентили). Мало — бит стёрт. */
+    fun dynamicsDb(): Int = quieterThan(0.9) - quieterThan(0.1)
+
+    private fun quieterThan(share: Double): Int {
+        val target = loudness.sum() * share
+        var seen = 0
+        for (db in loudness.indices) {
+            seen += loudness[db]
+            if (seen > 0 && seen >= target) return db
+        }
+        return 0
     }
 
     fun addSent() {
@@ -30,10 +53,11 @@ class ProbeStats {
         if (polls == 0 || seconds <= 0) return "нет данных"
         return String.format(
             Locale.ROOT,
-            "новых окон %.0f/с, пустых %.0f%%, пик %.2f, кадров на стену %.0f/с",
+            "новых окон %.0f/с, пустых %.0f%%, пик %.2f, динамика %d дБ, кадров на стену %.0f/с",
             fresh / seconds,
             100.0 * silent / polls,
             peak,
+            dynamicsDb(),
             sent / seconds,
         )
     }
