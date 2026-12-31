@@ -2,10 +2,12 @@ package garland.milk.probe
 
 import android.Manifest
 import android.app.Activity
+import android.app.PictureInPictureParams
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
@@ -14,6 +16,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.util.Log
+import android.util.Rational
 import android.view.View
 import android.view.Window
 import android.view.WindowInsets
@@ -43,6 +47,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var results: TextView
     private lateinit var preview: PreviewView
+    private lateinit var column: LinearLayout
+    private var pipReady = false
 
     private val refresh = object : Runnable {
         override fun run() {
@@ -56,23 +62,69 @@ class MainActivity : Activity() {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(buildLayout())
+        updatePip(ProbeState.running)
     }
 
-    override fun onResume() {
-        super.onResume()
+    // Не onResume/onPause: в «картинке в картинке» экран на паузе, но виден.
+    override fun onStart() {
+        super.onStart()
         ProbeState.visible = true
         handler.post(refresh)
     }
 
-    override fun onPause() {
+    override fun onStop() {
         ProbeState.visible = false
         handler.removeCallbacks(refresh)
-        super.onPause()
+        super.onStop()
     }
+
+    /**
+     * Свёрнутому приложению Samsung почти не даёт рисовать (0,5 кадра/с), поэтому при уходе
+     * в плеер остаёмся на экране маленьким окном.
+     */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!ProbeState.running || isInPictureInPictureMode) return
+        try {
+            enterPictureInPictureMode(pipParams(true))
+        } catch (e: IllegalStateException) {
+            Log.w("MilkProbe", "Картинка в картинке недоступна", e)
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(inPip, newConfig)
+        val keepOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (inPip) window.clearFlags(keepOn) else window.addFlags(keepOn)
+
+        val margin = if (inPip) 0 else dp(16)
+        column.setPadding(margin, margin, margin, margin)
+        for (i in 0 until column.childCount) {
+            val child = column.getChildAt(i)
+            if (child !== preview) child.visibility = if (inPip) View.GONE else View.VISIBLE
+        }
+        preview.compact = inPip
+        preview.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            if (inPip) 0 else dp(PREVIEW_DP),
+            if (inPip) 1f else 0f,
+        )
+        showState()
+    }
+
+    private fun updatePip(running: Boolean) {
+        pipReady = running
+        setPictureInPictureParams(pipParams(running))
+    }
+
+    private fun pipParams(running: Boolean) = PictureInPictureParams.Builder()
+        .setAspectRatio(Rational(WallFrame.WIDTH, WallFrame.HEIGHT))
+        .setAutoEnterEnabled(running)
+        .build()
 
     private fun buildLayout(): ScrollView {
         val padding = dp(16)
-        val column = LinearLayout(this).apply {
+        column = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(padding, padding, padding, padding)
         }
@@ -136,7 +188,7 @@ class MainActivity : Activity() {
         column.addView(preset)
 
         preview = PreviewView(this)
-        column.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(420)))
+        column.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(PREVIEW_DP)))
 
         status = TextView(this)
         column.addView(status)
@@ -149,6 +201,7 @@ class MainActivity : Activity() {
         column.addView(results)
 
         return ScrollView(this).apply {
+            isFillViewport = true
             addView(column)
             setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(
@@ -273,7 +326,11 @@ class MainActivity : Activity() {
     }
 
     private fun showState() {
+        preview.invalidate()
         val running = ProbeState.running
+        if (running != pipReady) updatePip(running)
+        if (isInPictureInPictureMode) return
+
         toggle.show(if (running) "Стоп" else "Старт")
         for (i in 0 until sources.childCount) sources.getChildAt(i).isEnabled = !running
         for (i in 0 until pictures.childCount) pictures.getChildAt(i).isEnabled = !running
@@ -297,7 +354,6 @@ class MainActivity : Activity() {
             ProbeState.error?.let { append("\nОшибка: ").append(it) }
         })
         results.show(ProbeState.results().joinToString("\n\n"))
-        preview.invalidate()
     }
 
     /** Лишний setText 30 раз в секунду сбивал бы выделение и раскладку. */
@@ -326,6 +382,7 @@ class MainActivity : Activity() {
     private companion object {
         const val DEFAULT_HOST = "192.168.3.19"
         const val KEY_HOST = "host"
+        const val PREVIEW_DP = 420
         const val KEY_MIRROR = "mirror"
         const val KEY_AUTO = "auto"
         const val KEY_FAVORITES = "favorites"

@@ -17,6 +17,8 @@ import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import android.os.Process
 import android.util.Log
 import java.util.Locale
 import kotlin.random.Random
@@ -63,9 +65,11 @@ class ProbeService : Service() {
     }
 
     private fun work(kind: SourceKind, picture: Picture, host: String, label: String) {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
         val startedAt = System.nanoTime()
         val total = ProbeStats()
         val costs = PresetCosts()
+        val background = BackgroundTimes()
         var details = ""
         var failure: String? = null
         try {
@@ -73,7 +77,7 @@ class ProbeService : Service() {
                 val sender = WallSender.parse(host)?.let { WallSender(it) }
                 try {
                     openRenderer(picture, source).use {
-                        loop(source, it, sender, total, costs, startedAt)
+                        loop(source, it, sender, total, costs, background, startedAt)
                     }
                     sender?.send(ByteArray(WallFrame.BYTES)) // погасить стену
                 } finally {
@@ -93,6 +97,8 @@ class ProbeService : Service() {
                     append(String.format(Locale.ROOT, " | %.0f с | ", seconds))
                     append(total.describe(seconds))
                     if (details.isNotEmpty()) append(" | ").append(details)
+                    val hidden = background.describe()
+                    if (hidden.isNotEmpty()) append(" | ").append(hidden)
                     val heavy = costs.heaviest(HEAVY_MS)
                     if (heavy.isNotEmpty()) append(" | тяжёлые: ").append(heavy)
                     if (failure != null) append(" | ошибка: ").append(failure)
@@ -108,6 +114,7 @@ class ProbeService : Service() {
         sender: WallSender?,
         total: ProbeStats,
         costs: PresetCosts,
+        background: BackgroundTimes,
         startedAt: Long,
     ) {
         val window = FloatArray(source.windowSize)
@@ -117,9 +124,16 @@ class ProbeService : Service() {
         var lastSecond = "измеряю…"
         var tick = 0L
         var nextTickAt = System.nanoTime()
+        val power = getSystemService(PowerManager::class.java)
+        var screenOn = power.isInteractive
+        var soundNanos = 0L
+        var pauseNanos = 0L
+        var frameStartedAt = System.nanoTime()
 
         while (!stopping) {
+            val pollStartedAt = System.nanoTime()
             val fresh = source.poll(window)
+            soundNanos += System.nanoTime() - pollStartedAt
             val peak = peakOf(window)
             val rms = rmsOf(window)
             total.addPoll(fresh, peak, rms)
@@ -145,10 +159,18 @@ class ProbeService : Service() {
                 }
 
                 val now = System.nanoTime()
+                if (!ProbeState.visible && screenOn) {
+                    val read = milk?.readNanos ?: 0L
+                    background.add(soundNanos, renderNanos - read, read, pauseNanos, now - frameStartedAt)
+                }
+                soundNanos = 0
+                pauseNanos = 0
+                frameStartedAt = now
                 if (now - secondStartedAt >= 1_000_000_000L) {
                     lastSecond = second.describe((now - secondStartedAt) / 1e9)
                     second = ProbeStats()
                     secondStartedAt = now
+                    screenOn = power.isInteractive
                 }
                 ProbeState.snapshot = Snapshot(
                     window.copyOf(),
@@ -163,7 +185,13 @@ class ProbeService : Service() {
 
             nextTickAt += TICK_NANOS
             val wait = nextTickAt - System.nanoTime()
-            if (wait > 0) LockSupport.parkNanos(wait) else nextTickAt = System.nanoTime()
+            if (wait > 0) {
+                val pauseStartedAt = System.nanoTime()
+                LockSupport.parkNanos(wait)
+                pauseNanos += System.nanoTime() - pauseStartedAt
+            } else {
+                nextTickAt = System.nanoTime()
+            }
         }
     }
 

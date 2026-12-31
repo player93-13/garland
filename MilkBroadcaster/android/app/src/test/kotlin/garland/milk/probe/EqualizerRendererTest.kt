@@ -89,6 +89,18 @@ class EqualizerRendererTest {
     }
 
     @Test
+    fun backgroundTimesAreAveragedPerFrame() {
+        val times = BackgroundTimes()
+        assertEquals("", times.describe())
+        times.add(1_000_000, 10_000_000, 1_900_000_000, 20_000_000, 2_000_000_000)
+        times.add(3_000_000, 30_000_000, 1_900_000_000, 40_000_000, 2_000_000_000)
+        assertEquals(
+            "в фоне 0.5 кадр/с: звук 2, рисование 20, чтение 1900, паузы 30 мс",
+            times.describe(),
+        )
+    }
+
+    @Test
     fun dynamicsShowBeatAndIgnoreSilence() {
         val stats = ProbeStats()
         repeat(50) {

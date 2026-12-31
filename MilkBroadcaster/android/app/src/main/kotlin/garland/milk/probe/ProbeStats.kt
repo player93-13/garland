@@ -98,3 +98,36 @@ class PresetCosts {
         .take(5)
         .joinToString("; ") { String.format(Locale.ROOT, "%s — %.0f мс", it.key, it.value) }
 }
+
+/** На что уходит время, когда приложения не видно, а экран включён. Всё в наносекундах. */
+class BackgroundTimes {
+    private var frames = 0
+    private var sound = 0L
+    private var draw = 0L
+    private var read = 0L
+    private var pause = 0L
+    private var whole = 0L
+
+    fun add(soundNanos: Long, drawNanos: Long, readNanos: Long, pauseNanos: Long, wholeNanos: Long) {
+        frames++
+        sound += soundNanos
+        draw += drawNanos
+        read += readNanos
+        pause += pauseNanos
+        whole += wholeNanos
+    }
+
+    fun describe(): String {
+        if (frames == 0 || whole == 0L) return ""
+        fun average(nanos: Long) = nanos / 1e6 / frames
+        return String.format(
+            Locale.ROOT,
+            "в фоне %.1f кадр/с: звук %.0f, рисование %.0f, чтение %.0f, паузы %.0f мс",
+            frames * 1e9 / whole,
+            average(sound),
+            average(draw),
+            average(read),
+            average(pause),
+        )
+    }
+}

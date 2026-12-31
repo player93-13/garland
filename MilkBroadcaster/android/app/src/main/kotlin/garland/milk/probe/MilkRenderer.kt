@@ -113,6 +113,10 @@ class MilkRenderer(private val presets: PresetLibrary, fps: Int) : WallRenderer 
     var index = -1
         private set
 
+    /** Сколько последний кадр ждал готовой картинки от видеоядра. */
+    var readNanos = 0L
+        private set
+
     init {
         handle = ProjectM.create(WIDTH, HEIGHT, fps)
         if (handle == 0L) {
@@ -123,12 +127,14 @@ class MilkRenderer(private val presets: PresetLibrary, fps: Int) : WallRenderer 
 
     override fun render(window: FloatArray, brightness: Float): ByteArray {
         ProjectM.render(handle, window)
+        val drawnAt = System.nanoTime()
         GLES30.glBindFramebuffer(GLES30.GL_READ_FRAMEBUFFER, 0)
         GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 4)
         pixels.rewind()
         GLES30.glReadPixels(0, 0, WIDTH, HEIGHT, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, pixels)
         pixels.rewind()
         pixels.get(rgba)
+        readNanos = System.nanoTime() - drawnAt
         return pictureToWall(rgba, WIDTH, HEIGHT, brightness)
     }
 

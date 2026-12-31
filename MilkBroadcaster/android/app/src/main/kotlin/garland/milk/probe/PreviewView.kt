@@ -15,9 +15,21 @@ class PreviewView(context: Context) : View(context) {
     }
     private val pixel = Paint()
 
+    /** В маленьком окне «картинка в картинке» нужна только сама картинка. */
+    var compact = false
+
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(Color.rgb(16, 16, 20))
         val snapshot = ProbeState.snapshot ?: return
+        if (compact) {
+            val picture = snapshot.picture
+            if (picture != null) {
+                drawPicture(canvas, picture, 0f, width.toFloat())
+            } else {
+                drawFrame(canvas, snapshot.frame, 0f, 0f, width.toFloat())
+            }
+            return
+        }
         val waveHeight = height * 0.15f
         drawWave(canvas, snapshot.waveform, waveHeight)
         val picture = snapshot.picture

@@ -13,8 +13,8 @@ android {
         minSdk = 34
         // С target 37 для UDP в локальную сеть нужно разрешение ACCESS_LOCAL_NETWORK.
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 5
+        versionName = "0.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
