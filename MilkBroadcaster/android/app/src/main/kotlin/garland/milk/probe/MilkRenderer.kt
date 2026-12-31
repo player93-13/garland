@@ -142,8 +142,9 @@ class MilkRenderer(private val presets: PresetLibrary, fps: Int) : WallRenderer 
     fun picture(): Bitmap {
         val bitmap = pictures[nextPicture]
         nextPicture = (nextPicture + 1) % pictures.size
-        pixels.rewind()
-        bitmap.copyPixelsFromBuffer(pixels)
+        // projectM оставляет в альфе мусор, и Bitmap рисовал бы такие места чёрным или белым.
+        for (alpha in 3 until rgba.size step 4) rgba[alpha] = -1
+        bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
         return bitmap
     }
 
