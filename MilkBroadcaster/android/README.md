@@ -1,15 +1,19 @@
 # Milk Probe
 
 Android-спайк к [issue #13](https://github.com/player93-13/garland/issues/13): проверяет,
-какой источник звука отдаёт музыку стриминговых сервисов, и показывает эквалайзер на
-видеостене. projectM здесь пока нет.
+какой источник звука отдаёт музыку стриминговых сервисов, и показывает на видеостене
+MilkDrop (libprojectM 4.1.8, submodule `../extern/projectM`) или эквалайзер.
 
 - Источники: `Visualizer` (session 0), `AudioPlaybackCapture`, микрофон и тест без звука.
 - На стену уходит обычный кадр 16×28 RGB по UDP на порт 3265, 30 кадров/с. Прошивка
   не меняется, в веб-интерфейсе гирлянды нужно включить эффект Video.
 - APK собирает workflow `milk-probe`, артефакт `milk-probe-apk`.
 
-Локальная сборка (JDK 17, Android SDK 36, Gradle 9.6+):
+- Пресеты перечислены в `presets.txt`, сами файлы скачивает `scripts/fetch_presets.sh`.
+  Job `emulator` прогоняет их все и кладёт снимки и яркость в артефакт `milk-probe-presets`.
+
+Локальная сборка (JDK 17, Android SDK 36, NDK 27.3, CMake 3.31, Gradle 9.6+):
+`git submodule update --init --recursive`, `scripts/fetch_presets.sh`,
 `gradle testDebugUnitTest assembleDebug`.
 
 ## Замер

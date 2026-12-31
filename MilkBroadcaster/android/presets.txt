@@ -1,16 +1,11 @@
 Dancer/Aurora/shifter - urchin kali echos.milk
 Dancer/Blobby/suksma - ctp log smell.milk
-Dancer/Hatches/suksma - phaemctner.milk
 Dancer/Infect Mirror/Stahlregen & fiShbRaiN + Geiss + martin + Optics - Alien Gods (martin's metallics).milk
 Dancer/Jello Mirror/$$$ Royal - Mashup (445).milk
-Dancer/Nexus Mirror/EoS - ascopic e fast.milk
 Dancer/Orbit/EoS - glowsticks v2 04 music minimal - swim.milk
-Dancer/Swarm/martin - sphery tales slow version nz+.milk
-Dancer/Wake Mirror/Martin N AdamFX Infusion = Phat+Yin+EoS_Mandala Chaser Ft AdamFX n Martin - The Beast Mandala Chaser FX H.milk
 Dancer/Whirl Mirror/$$$ Royal - Mashup (484).milk
 Drawing/Explosions Mirror/suksma - dotes hostile undertake - one too many days under the iron - flacc good god another pointless thing (trapped in your perception of me).milk
 Drawing/Explosions/cope + flexi - colorful marble (ghost mix) - rand wave 4 nz+ more telemetry.milk
-Drawing/Feedback/suksma - phairess weale + mrt,flx - weakness of recollection fingre.milk
 Drawing/Growth/fed - glowing 5 - fingers rmx nz+ false bacon lord the art of qandy qid vampiricynicasmia.milk
 Drawing/Lasers/suksma - god, most comp shaders look pretty nice with this - pitkanen spher nz+.milk
 Drawing/Liquid Mirror/suksma - fiShbRaiN - witchcraft (phugly shame on remix) - darning kneedless - ap3 exro - intimidation through passivity.milk
@@ -20,9 +15,7 @@ Drawing/Trails Mirror/fiShbRaiN + Flexi - witchcraft unleashed [01 stepping into
 Drawing/Whirlpools Mirror/gaping h nz+3.milk
 Fractal/Core Mirror/EVET - Tri-Eye.milk
 Fractal/Core/beta106i - Airhandler (Last Breath - Crab Hand).milk
-Fractal/Horizon Mirror/suksma - my health fades and the universe laughs - pus.milk
 Fractal/Mandelbox/martin - frosty caves 2.milk
-Fractal/Nested Dancer/EoS+Phat last of it's kind_Just_for_when_computers_are_faster_v2.milk
 Fractal/Nested Ellipse/suksma - aaron funcking god and his mod file savvy.milk
 Fractal/Nested Triangle/NiGHtHawK - Eye of Gawd_Phat_Spiral_edit_v2.milk
 Fractal/Radial/suksma - bonobo - fat egyptian robot aliens.milk
@@ -30,19 +23,12 @@ Fractal/Wave Interference/amandio c - interference pattern 1.milk
 Fractal/Womb/amandio c - new life.milk
 Geometric/Cube Fly/EVET + Esotic & Krash - Rolly Poly.milk
 Geometric/Pyramids/amandio c - embrace 07.milk
-Geometric/Spiral Bounce/amandio c - the green machine 4 - radial nature sludge ngastraiq tendwrill.milk
-Geometric/Stripes/PieturP - stripes-goingSlowMix.milk
-Geometric/Symbols/amandio c - codex 4 - cabasal dandelioness nz+wp2.milk
 Geometric/Tunnel Fans/amandio c - feeling well 4.milk
-Geometric/Wire Morph/EoS - multisphere 01 B_Phat_Ra_mix nexus intelligence.milk
 Geometric/Wire Orbits/Krash & yin + Phat - Electric universe (uncertainty principle)_unknown_mix.milk
 Geometric/Wire Sphere/ORB - Eat me.milk
-Geometric/Wire Spiral Flower/shifter - sinkhole web.milk
 Hypnotic/Illusion Radiate/i made hexcollies day! [enhanced 1].milk
 Hypnotic/Illusion Radiate/i made hexcollies day!.milk
-Hypnotic/Polar Mirror/GreatWho + Flexi - Lasershow [bipolar notification party].milk
 Hypnotic/Polar Mirror/Milk King to the ExtreemFX flexi - divine struggle - Ft AdamFX n Martin - Picasso In Milk Molten Meltdown E.milk
-Hypnotic/Polar Rolling/HDFX with Flexi - AdamFX n Martin - Bubble Gum in our Mindz .milk
 Hypnotic/Polar Rolling/gjlasd bleefed ngaeme - subornomy in creaking circution.milk
 Hypnotic/Polar Static/TonyMilkdrop - Tricolors [Flexi - the psyched out about loop + alien complex] --- Isosceles edit.milk
 Hypnotic/Polar Static/martin - massif central [laser blasting].milk
@@ -50,7 +36,6 @@ Hypnotic/Polar Warp/martin + flexi - lock and release bipolar 01.milk
 Hypnotic/Polar Warp/martin + flexi - lock and release bipolar 04.milk
 Particles/Blobby/amandio c - pole - shf fab candiria pull ap5+ anti-ballistics csi arbitrary re-crimers.milk
 Particles/Crystal/shifter - plasmic fact - witholding, with-a holding, widdaholting - ap3 roam.milk
-Particles/Grid/Rovastar - Space (Twisted Dimension Mix).milk
 Particles/Grid/suksma - lafariage - dimension ass hug spher.milk
 Particles/Orbit/skipper skipper kiss me hard - thank god for martin nitorami - there is no free will, there is no cause, there is no effect nz+.milk
 Particles/Points Fast/Zylot - Funnels (Jelly).milk
@@ -59,25 +44,16 @@ Particles/Points/shifter - fuzzball (implosion).milk
 Particles/Spaz/Martin - Pixies Party (Hakan mash-up) 4-2.milk
 Particles/Swarm/Halfbreak - Light of Breakers.milk
 Reaction/Cloudy/cope - drove through ghosts to get here.milk
-Reaction/Contagion/suksma - satanic teleprompter - sth shd fingre --- Isosceles edit.milk
 Reaction/Growth/Shiroijin - Unicorn Hell, Warp 7 Mr Crusher!!!.milk
-Reaction/Liquid Closeup/Dbleja - Hovering Over Pluto.milk
-Reaction/Liquid Gradient/beta106i - Antidote (Crying Pan).milk
 Reaction/Liquid Ripples/LuxXx - Growing Alien Organs i.milk
 Reaction/Liquid Simmering/Phat_Zylot_EoS spiral_faces_multi colour squeakers.milk
 Reaction/Maze/suksma - absolutely solid waves of terror.milk
 Reaction/Rorschach/suksma - lackstastique - j4+.milk
-Reaction/Windy/goody + geiss  - dead cold nz+.milk
-Sparkle/Explosions/Waltra - Symmetric Energy.milk
-Sparkle/Glimmer Tunnel/martin - starfield sectors.milk
 Sparkle/Glimmer/67.milk
 Sparkle/Jewel/goody + martin - crystal palace - schizotoxin - the wild iris bloom - 16 iterations5.milk
 Sparkle/Mass Circles/stahlregen - dots (layered) - suksma world humanvirus replication killphreqs mix2.milk
 Sparkle/Mass Circles/suksma - waxen shawls of ominknow - blow up the outside words --- Isosceles edit.milk
-Sparkle/Mass Squares/suksma - more Martinik theft.milk
-Sparkle/Mass Stars/suksma - ed geining hateops - squeakers.milk
 Sparkle/Mass Triangles/suksma - dinner - stalk the stalker with satanic telepathy - flx dth - flacc.milk
-Sparkle/Squares/martin - reflections on black tiles.milk
 Supernova/Burst/Geiss - Happy Drops.milk
 Supernova/Burst/fiShbRaiN - betelguese3.milk
 Supernova/Gas/Bmelgren&unchained-a(spinningrainmix).milk
@@ -93,8 +69,6 @@ Waveform/Wire Circular/Martin - QBikal - Surface Turbulence IIy4 (by hakanh mash
 Waveform/Wire Flat Double/Stahlregen - Do the Wave.milk
 Waveform/Wire Flat/Geiss - Color Pox (Acid Impression Mix) (color saturation remix).milk
 Waveform/Wire Flower/Geiss - Drift (1-02 Version).milk
-Waveform/Wire Mirror/festidiout nz.milk
 Waveform/Wire Rising/Pithlit - Colourfall (Jelly).milk
 Waveform/Wire Spirograph/$$$ Royal - Mashup (364).milk
-Waveform/Wire Tangle/Rovastar - Trippy Sperm (Jelly).milk
 Waveform/Wire Tunnel/EVET - Waterrgate II.milk
