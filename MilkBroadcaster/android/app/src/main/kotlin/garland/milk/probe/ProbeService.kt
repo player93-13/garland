@@ -70,6 +70,8 @@ class ProbeService : Service() {
         val total = ProbeStats()
         val costs = PresetCosts()
         val background = BackgroundTimes()
+        val system = SystemProbe(this)
+        val timeline = Timeline(system::describe)
         var details = ""
         var failure: String? = null
         try {
@@ -77,7 +79,7 @@ class ProbeService : Service() {
                 val sender = WallSender.parse(host)?.let { WallSender(it) }
                 try {
                     openRenderer(picture, source).use {
-                        loop(source, it, sender, total, costs, background, startedAt)
+                        loop(source, it, sender, total, costs, background, system, timeline, startedAt)
                     }
                     sender?.send(ByteArray(WallFrame.BYTES)) // погасить стену
                 } finally {
@@ -102,6 +104,7 @@ class ProbeService : Service() {
                     val heavy = costs.heaviest(HEAVY_MS)
                     if (heavy.isNotEmpty()) append(" | тяжёлые: ").append(heavy)
                     if (failure != null) append(" | ошибка: ").append(failure)
+                    append(timeline.describe())
                 },
             )
             Handler(Looper.getMainLooper()).post { stopSelf() }
@@ -115,6 +118,8 @@ class ProbeService : Service() {
         total: ProbeStats,
         costs: PresetCosts,
         background: BackgroundTimes,
+        system: SystemProbe,
+        timeline: Timeline,
         startedAt: Long,
     ) {
         val window = FloatArray(source.windowSize)
@@ -129,6 +134,11 @@ class ProbeService : Service() {
         var soundNanos = 0L
         var pauseNanos = 0L
         var frameStartedAt = System.nanoTime()
+        var frames = 0
+        var framesNanos = 0L
+        var cpuBefore = system.cpuNanos()
+        var queueBefore = system.queueNanos()
+        var place = "на экране"
 
         while (!stopping) {
             val pollStartedAt = System.nanoTime()
@@ -147,6 +157,8 @@ class ProbeService : Service() {
                 val renderNanos = System.nanoTime() - renderStartedAt
                 total.addRender(renderNanos)
                 second.addRender(renderNanos)
+                frames++
+                framesNanos += renderNanos
                 // Первые секунды не в счёт: компиляция шейдеров и плавная смена двух пресетов.
                 if (milk != null && milk.secondsOnPreset() >= 3) {
                     costs.add(presets.names[milk.index], renderNanos)
@@ -167,10 +179,36 @@ class ProbeService : Service() {
                 pauseNanos = 0
                 frameStartedAt = now
                 if (now - secondStartedAt >= 1_000_000_000L) {
-                    lastSecond = second.describe((now - secondStartedAt) / 1e9)
+                    val seconds = (now - secondStartedAt) / 1e9
+                    lastSecond = second.describe(seconds)
                     second = ProbeStats()
                     secondStartedAt = now
                     screenOn = power.isInteractive
+
+                    val cpu = system.cpuNanos()
+                    val queue = system.queueNanos()
+                    if (screenOn) {
+                        place = when {
+                            !ProbeState.visible -> "в фоне"
+                            ProbeState.inPip -> "окошко"
+                            else -> "на экране"
+                        }
+                    }
+                    timeline.add(
+                        SecondSample(
+                            at = ((now - startedAt) / 1_000_000_000L).toInt(),
+                            place = if (screenOn) place else "блокировка (до неё $place)",
+                            preset = milk?.let { presets.names[it.index] } ?: "эквалайзер",
+                            fps = frames / seconds,
+                            frameMs = framesNanos / 1e6 / frames,
+                            cpuMs = (cpu - cpuBefore) / 1e6 / frames,
+                            queueMs = (queue - queueBefore) / 1e6 / frames,
+                        ),
+                    )
+                    cpuBefore = cpu
+                    queueBefore = queue
+                    frames = 0
+                    framesNanos = 0
                 }
                 ProbeState.snapshot = Snapshot(
                     window.copyOf(),

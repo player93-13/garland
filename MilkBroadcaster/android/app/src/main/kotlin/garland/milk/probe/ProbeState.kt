@@ -31,6 +31,7 @@ object ProbeState {
 
     /** Экран открыт: только тогда есть смысл копировать картинку для предпросмотра. */
     @Volatile var visible = false
+    @Volatile var inPip = false
 
     val presetSteps = ConcurrentLinkedQueue<PresetStep>()
 

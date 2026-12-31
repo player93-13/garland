@@ -69,6 +69,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         ProbeState.visible = true
+        ProbeState.inPip = isInPictureInPictureMode
         handler.post(refresh)
     }
 
@@ -94,6 +95,7 @@ class MainActivity : Activity() {
 
     override fun onPictureInPictureModeChanged(inPip: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(inPip, newConfig)
+        ProbeState.inPip = inPip
         val keepOn = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         if (inPip) window.clearFlags(keepOn) else window.addFlags(keepOn)
 
