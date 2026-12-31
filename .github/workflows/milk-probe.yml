@@ -30,6 +30,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
+          # По умолчанию кэш пишет только master, а Maven Central отвечает 429 на частые закачки.
+          cache-read-only: false
 
       # Одна подпись на все сборки, иначе новый APK не ставится поверх старого.
       - name: Cache debug keystore
@@ -77,6 +79,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
+          # По умолчанию кэш пишет только master, а Maven Central отвечает 429 на частые закачки.
+          cache-read-only: false
 
       - name: Fetch presets
         run: scripts/fetch_presets.sh
