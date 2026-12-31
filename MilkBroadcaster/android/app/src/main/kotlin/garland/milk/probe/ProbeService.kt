@@ -19,12 +19,14 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Log
 import java.util.Locale
+import kotlin.random.Random
 import java.util.concurrent.locks.LockSupport
 
 /** Держит захват и отправку, пока пользователь сидит в плеере. */
 class ProbeService : Service() {
     private var worker: Thread? = null
     private var projection: MediaProjection? = null
+    private val presets by lazy { PresetLibrary(assets) }
     @Volatile private var stopping = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -44,10 +46,11 @@ class ProbeService : Service() {
 
         val host = intent.getStringExtra(EXTRA_HOST).orEmpty()
         val label = intent.getStringExtra(EXTRA_LABEL).orEmpty()
+        val picture = Picture.valueOf(intent.getStringExtra(EXTRA_PICTURE)!!)
         ProbeState.error = null
         ProbeState.snapshot = null
         ProbeState.running = true
-        worker = Thread({ work(kind, host, label) }, "probe").also { it.start() }
+        worker = Thread({ work(kind, picture, host, label) }, "probe").also { it.start() }
         return START_NOT_STICKY
     }
 
@@ -59,7 +62,7 @@ class ProbeService : Service() {
         super.onDestroy()
     }
 
-    private fun work(kind: SourceKind, host: String, label: String) {
+    private fun work(kind: SourceKind, picture: Picture, host: String, label: String) {
         val startedAt = System.nanoTime()
         val total = ProbeStats()
         var failure: String? = null
@@ -67,7 +70,7 @@ class ProbeService : Service() {
             openSource(kind).use { source ->
                 val sender = WallSender.parse(host)?.let { WallSender(it) }
                 try {
-                    loop(source, sender, total, startedAt)
+                    openRenderer(picture, source).use { loop(source, it, sender, total, startedAt) }
                     sender?.send(ByteArray(WallFrame.BYTES)) // погасить стену
                 } finally {
                     sender?.close()
@@ -79,7 +82,7 @@ class ProbeService : Service() {
             val seconds = (System.nanoTime() - startedAt) / 1e9
             ProbeState.addResult(
                 buildString {
-                    append(kind.title)
+                    append(kind.title).append(" | ").append(picture.title)
                     if (label.isNotBlank()) append(" | ").append(label)
                     append(" | выход: ").append(outputName())
                     append(String.format(Locale.ROOT, " | %.0f с | ", seconds))
@@ -91,9 +94,15 @@ class ProbeService : Service() {
         }
     }
 
-    private fun loop(source: SampleSource, sender: WallSender?, total: ProbeStats, startedAt: Long) {
+    private fun loop(
+        source: SampleSource,
+        renderer: WallRenderer,
+        sender: WallSender?,
+        total: ProbeStats,
+        startedAt: Long,
+    ) {
         val window = FloatArray(source.windowSize)
-        val renderer = EqualizerRenderer(source.windowSize, source.sampleRate)
+        val milk = renderer as? MilkRenderer
         var second = ProbeStats()
         var secondStartedAt = startedAt
         var lastSecond = "измеряю…"
@@ -109,8 +118,15 @@ class ProbeService : Service() {
 
             // Опрос 60 Гц, стена 30 кадров/с, как в VideoBroadcaster по умолчанию.
             if (tick++ % 2 == 0L) {
+                val renderStartedAt = System.nanoTime()
+                milk?.let { switchPreset(it) }
                 val frame = renderer.render(window, ProbeState.brightness)
-                if (sender != null && sender.send(frame)) {
+                val renderNanos = System.nanoTime() - renderStartedAt
+                total.addRender(renderNanos)
+                second.addRender(renderNanos)
+
+                val outgoing = if (ProbeState.mirror) WallFrame.mirrored(frame) else frame
+                if (sender != null && sender.send(outgoing)) {
                     total.addSent()
                     second.addSent()
                 }
@@ -127,6 +143,8 @@ class ProbeService : Service() {
                     lastSecond,
                     total.describe((now - startedAt) / 1e9),
                     sender?.lastError,
+                    if (ProbeState.visible) milk?.picture() else null,
+                    milk?.let { presets.names[it.index] },
                 )
             }
 
@@ -135,6 +153,30 @@ class ProbeService : Service() {
             if (wait > 0) LockSupport.parkNanos(wait) else nextTickAt = System.nanoTime()
         }
     }
+
+    private fun openRenderer(picture: Picture, source: SampleSource): WallRenderer = when (picture) {
+        Picture.EQUALIZER -> EqualizerRenderer(source.windowSize, source.sampleRate)
+        Picture.MILKDROP -> MilkRenderer(presets, FPS).also {
+            ProbeState.presetSteps.clear()
+            it.show(Random.nextInt(presets.names.size), smooth = false)
+        }
+    }
+
+    private fun switchPreset(milk: MilkRenderer) {
+        val step = ProbeState.presetSteps.poll()
+        val target = when {
+            step == PresetStep.PREVIOUS -> milk.index - 1
+            step == PresetStep.NEXT -> milk.index + 1
+            step == PresetStep.RANDOM -> randomOther(milk.index)
+            ProbeState.autoSwitch && milk.secondsOnPreset() >= AUTO_SECONDS -> randomOther(milk.index)
+            else -> return
+        }
+        // По кнопке сразу, сам — плавно.
+        milk.show(target, smooth = step == null)
+    }
+
+    private fun randomOther(current: Int): Int =
+        if (presets.names.size < 2) current else current + Random.nextInt(1, presets.names.size)
 
     private fun openSource(kind: SourceKind): SampleSource = when (kind) {
         SourceKind.VISUALIZER -> VisualizerSource()
@@ -214,16 +256,27 @@ class ProbeService : Service() {
     companion object {
         private const val CHANNEL_ID = "probe"
         private const val NOTIFICATION_ID = 1
-        private const val TICK_NANOS = 1_000_000_000L / 60
+        private const val FPS = 30
+        private const val TICK_NANOS = 1_000_000_000L / (FPS * 2)
+        const val AUTO_SECONDS = 30
         private const val EXTRA_KIND = "kind"
+        private const val EXTRA_PICTURE = "picture"
         private const val EXTRA_HOST = "host"
         private const val EXTRA_LABEL = "label"
         private const val EXTRA_PROJECTION = "projection"
 
-        fun start(context: Context, kind: SourceKind, host: String, label: String, consent: Intent?) {
+        fun start(
+            context: Context,
+            kind: SourceKind,
+            picture: Picture,
+            host: String,
+            label: String,
+            consent: Intent?,
+        ) {
             context.startForegroundService(
                 Intent(context, ProbeService::class.java)
                     .putExtra(EXTRA_KIND, kind.name)
+                    .putExtra(EXTRA_PICTURE, picture.name)
                     .putExtra(EXTRA_HOST, host)
                     .putExtra(EXTRA_LABEL, label)
                     .putExtra(EXTRA_PROJECTION, consent),

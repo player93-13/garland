@@ -69,8 +69,10 @@ class EqualizerRendererTest {
         stats.addPoll(isFresh = true, windowPeak = 0.5f, windowRms = 0.1f)
         stats.addPoll(isFresh = false, windowPeak = 0f, windowRms = 0f)
         stats.addSent()
+        stats.addRender(4_000_000)
+        stats.addRender(8_000_000)
         assertEquals(
-            "новых окон 1/с, пустых 50%, пик 0.50, динамика 0 дБ, кадров на стену 1/с",
+            "новых окон 1/с, пустых 50%, пик 0.50, динамика 0 дБ, кадр 6.0 мс (макс. 8), на стену 1/с",
             stats.describe(1.0),
         )
     }

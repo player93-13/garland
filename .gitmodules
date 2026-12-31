@@ -1,0 +1,3 @@
+[submodule "MilkBroadcaster/extern/projectM"]
+	path = MilkBroadcaster/extern/projectM
+	url = https://github.com/projectM-visualizer/projectm

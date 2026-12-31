@@ -10,18 +10,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/**
- * Кадр прошивки espAll: Color px[16][28], R, G, B, по колонкам, y = 0 сверху.
- * Это вся видеостена; ёлка сама берёт из неё свою часть.
- */
-object WallFrame {
-    const val WIDTH = 16
-    const val HEIGHT = 28
-    const val BYTES = WIDTH * HEIGHT * 3
-
-    fun offset(x: Int, y: Int): Int = (x * HEIGHT + y) * 3
-}
-
 /** Порог «пустого» окна: чуть больше одного шага 8-битного сигнала Visualizer. */
 const val SILENCE_PEAK = 1.5f / 128f
 
@@ -38,7 +26,7 @@ fun rmsOf(window: FloatArray): Float {
 }
 
 /** Эквалайзер на 16 полос во всю стену. Размер окна должен быть степенью двойки. */
-class EqualizerRenderer(private val size: Int, private val sampleRate: Int) {
+class EqualizerRenderer(private val size: Int, private val sampleRate: Int) : WallRenderer {
     private val hann = FloatArray(size) { (0.5 - 0.5 * cos(2.0 * PI * it / size)).toFloat() }
     private val re = FloatArray(size)
     private val im = FloatArray(size)
@@ -51,7 +39,7 @@ class EqualizerRenderer(private val size: Int, private val sampleRate: Int) {
         require(sampleRate > 0) { "Частота $sampleRate" }
     }
 
-    fun render(window: FloatArray, brightness: Float): ByteArray {
+    override fun render(window: FloatArray, brightness: Float): ByteArray {
         require(window.size == size)
         updateBars(window)
 

@@ -1,12 +1,13 @@
 package garland.milk.probe
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.view.View
 
-/** Сверху форма волны, снизу ровно тот кадр, который уходит на стену. */
+/** Сверху форма волны, ниже картинка MilkDrop и кадр стены (до зеркала). */
 class PreviewView(context: Context) : View(context) {
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(0, 194, 168)
@@ -17,9 +18,24 @@ class PreviewView(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(Color.rgb(16, 16, 20))
         val snapshot = ProbeState.snapshot ?: return
-        val waveHeight = height * 0.25f
+        val waveHeight = height * 0.15f
         drawWave(canvas, snapshot.waveform, waveHeight)
-        drawFrame(canvas, snapshot.frame, waveHeight)
+        val picture = snapshot.picture
+        if (picture == null) {
+            drawFrame(canvas, snapshot.frame, waveHeight, 0f, width.toFloat())
+        } else {
+            drawPicture(canvas, picture, waveHeight, width / 2f)
+            drawFrame(canvas, snapshot.frame, waveHeight, width / 2f, width.toFloat())
+        }
+    }
+
+    private fun drawPicture(canvas: Canvas, picture: Bitmap, top: Float, right: Float) {
+        val scale = minOf(right / picture.width, (height - top) / picture.height)
+        canvas.save()
+        canvas.translate((right - picture.width * scale) / 2, top + picture.height * scale)
+        canvas.scale(scale, -scale) // glReadPixels отдаёт строки снизу вверх
+        canvas.drawBitmap(picture, 0f, 0f, null)
+        canvas.restore()
     }
 
     private fun drawWave(canvas: Canvas, wave: FloatArray, waveHeight: Float) {
@@ -36,9 +52,9 @@ class PreviewView(context: Context) : View(context) {
         }
     }
 
-    private fun drawFrame(canvas: Canvas, frame: ByteArray, top: Float) {
-        val cell = minOf(width.toFloat() / WallFrame.WIDTH, (height - top) / WallFrame.HEIGHT)
-        val left = (width - cell * WallFrame.WIDTH) / 2
+    private fun drawFrame(canvas: Canvas, frame: ByteArray, top: Float, from: Float, to: Float) {
+        val cell = minOf((to - from) / WallFrame.WIDTH, (height - top) / WallFrame.HEIGHT)
+        val left = from + (to - from - cell * WallFrame.WIDTH) / 2
         for (x in 0 until WallFrame.WIDTH) {
             for (y in 0 until WallFrame.HEIGHT) {
                 val at = WallFrame.offset(x, y)

@@ -3,10 +3,10 @@ name: milk-probe
 on:
   push:
     branches: [master, 'feature/milk-broadcaster-android']
-    paths: ['MilkBroadcaster/android/**', '.github/workflows/milk-probe.yml']
+    paths: ['MilkBroadcaster/**', '.gitmodules', '.github/workflows/milk-probe.yml']
   pull_request:
     branches: [master]
-    paths: ['MilkBroadcaster/android/**', '.github/workflows/milk-probe.yml']
+    paths: ['MilkBroadcaster/**', '.gitmodules', '.github/workflows/milk-probe.yml']
 
 permissions:
   contents: read
@@ -19,6 +19,8 @@ jobs:
         working-directory: MilkBroadcaster/android
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - uses: actions/setup-java@v4
         with:
@@ -43,6 +45,9 @@ jobs:
             -storepass android -keypass android -alias androiddebugkey \
             -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Fetch presets
+        run: scripts/fetch_presets.sh
+
       - name: Test and build
         run: gradle --no-daemon testDebugUnitTest assembleDebug
 
@@ -51,3 +56,55 @@ jobs:
           name: milk-probe-apk
           path: MilkBroadcaster/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+  # Настоящий projectM на программном GLES: пресеты грузятся, картинка не чёрная.
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: MilkBroadcaster/android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.6.0'
+
+      - name: Fetch presets
+        run: scripts/fetch_presets.sh
+
+      - name: Build for emulator
+        run: gradle --no-daemon -PprobeAbi=x86_64 assembleDebug assembleDebugAndroidTest
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Render presets
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          working-directory: MilkBroadcaster/android
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: scripts/emulator_test.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: milk-probe-presets
+          path: |
+            MilkBroadcaster/android/report
+            MilkBroadcaster/android/instrument.txt
+            MilkBroadcaster/android/logcat.txt

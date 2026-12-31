@@ -14,10 +14,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.view.View
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.RadioButton
@@ -32,6 +34,9 @@ class MainActivity : Activity() {
     private val preferences by lazy { getSharedPreferences("probe", MODE_PRIVATE) }
 
     private lateinit var sources: RadioGroup
+    private lateinit var pictures: RadioGroup
+    private lateinit var presetButtons: LinearLayout
+    private lateinit var preset: TextView
     private lateinit var host: EditText
     private lateinit var label: EditText
     private lateinit var toggle: Button
@@ -55,10 +60,12 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        ProbeState.visible = true
         handler.post(refresh)
     }
 
     override fun onPause() {
+        ProbeState.visible = false
         handler.removeCallbacks(refresh)
         super.onPause()
     }
@@ -70,14 +77,10 @@ class MainActivity : Activity() {
             setPadding(padding, padding, padding, padding)
         }
 
-        sources = RadioGroup(this)
-        SourceKind.entries.forEach { kind ->
-            sources.addView(RadioButton(this).apply {
-                id = kind.ordinal + 1
-                text = kind.title
-            })
-        }
-        sources.check(SourceKind.VISUALIZER.ordinal + 1)
+        pictures = radioGroup(Picture.entries.map { it.title })
+        column.addView(pictures)
+        sources = radioGroup(SourceKind.entries.map { it.title })
+        column.addView(TextView(this).apply { text = "Звук" })
         column.addView(sources)
 
         host = EditText(this).apply {
@@ -112,14 +115,31 @@ class MainActivity : Activity() {
             })
         })
 
+        column.addView(checkBox("Зеркалить стену", KEY_MIRROR) { ProbeState.mirror = it })
+        column.addView(
+            checkBox("Менять пресет каждые ${ProbeService.AUTO_SECONDS} с", KEY_AUTO) {
+                ProbeState.autoSwitch = it
+            },
+        )
+
         toggle = Button(this).apply { setOnClickListener { onToggle() } }
         column.addView(toggle)
 
-        status = TextView(this)
-        column.addView(status)
+        presetButtons = LinearLayout(this)
+        listOf("◀" to PresetStep.PREVIOUS, "Случайный" to PresetStep.RANDOM, "▶" to PresetStep.NEXT)
+            .forEach { (title, step) ->
+                addPresetButton(title) { ProbeState.presetSteps.add(step) }
+            }
+        addPresetButton("★") { toggleFavorite() }
+        column.addView(presetButtons)
+        preset = TextView(this)
+        column.addView(preset)
 
         preview = PreviewView(this)
         column.addView(preview, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(420)))
+
+        status = TextView(this)
+        column.addView(status)
 
         column.addView(Button(this).apply {
             text = "Скопировать отчёт"
@@ -140,6 +160,47 @@ class MainActivity : Activity() {
                 WindowInsets.CONSUMED
             }
         }
+    }
+
+    private fun radioGroup(titles: List<String>) = RadioGroup(this).apply {
+        titles.forEachIndexed { index, title ->
+            addView(RadioButton(context).apply {
+                id = index + 1
+                text = title
+            })
+        }
+        check(1)
+    }
+
+    private fun checkBox(title: String, key: String, apply: (Boolean) -> Unit) = CheckBox(this).apply {
+        text = title
+        isChecked = preferences.getBoolean(key, true)
+        apply(isChecked)
+        setOnCheckedChangeListener { _, checked ->
+            preferences.edit().putBoolean(key, checked).apply()
+            apply(checked)
+        }
+    }
+
+    private fun addPresetButton(title: String, action: () -> Unit) {
+        val button = Button(this).apply {
+            text = title
+            setOnClickListener { action() }
+        }
+        presetButtons.addView(
+            button,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, if (title.length > 1) 2f else 1f),
+        )
+    }
+
+    private fun favorites(): Set<String> = preferences.getStringSet(KEY_FAVORITES, null).orEmpty()
+
+    private fun toggleFavorite() {
+        val name = ProbeState.snapshot?.preset ?: return
+        val current = favorites()
+        preferences.edit()
+            .putStringSet(KEY_FAVORITES, if (name in current) current - name else current + name)
+            .apply()
     }
 
     private fun onToggle() {
@@ -182,6 +243,7 @@ class MainActivity : Activity() {
         ProbeService.start(
             this,
             selectedKind(),
+            Picture.entries[pictures.checkedRadioButtonId - 1],
             host.text.toString().trim(),
             label.text.toString().trim(),
             consent,
@@ -214,10 +276,16 @@ class MainActivity : Activity() {
         val running = ProbeState.running
         toggle.show(if (running) "Стоп" else "Старт")
         for (i in 0 until sources.childCount) sources.getChildAt(i).isEnabled = !running
+        for (i in 0 until pictures.childCount) pictures.getChildAt(i).isEnabled = !running
         host.isEnabled = !running
         label.isEnabled = !running
 
         val snapshot = ProbeState.snapshot
+        val name = snapshot?.preset
+        presetButtons.visibility = if (running && name != null) View.VISIBLE else View.GONE
+        preset.visibility = if (name != null) View.VISIBLE else View.GONE
+        if (name != null) preset.show(if (name in favorites()) "★ $name" else name)
+
         val music = getSystemService(AudioManager::class.java).isMusicActive
         status.show(buildString {
             append("Музыка по данным системы: ").append(if (music) "играет" else "нет")
@@ -239,12 +307,14 @@ class MainActivity : Activity() {
 
     private fun copyReport() {
         val lines = ProbeState.results()
-        if (lines.isEmpty()) {
+        val favorites = favorites().sorted()
+        if (lines.isEmpty() && favorites.isEmpty()) {
             Toast.makeText(this, "Сначала запусти и останови хотя бы один замер", Toast.LENGTH_SHORT).show()
             return
         }
         val report = "${Build.MODEL}, Android ${Build.VERSION.RELEASE} (${Build.DISPLAY})\n" +
-            lines.joinToString("\n")
+            lines.joinToString("\n") +
+            if (favorites.isEmpty()) "" else favorites.joinToString("\n", "\nИзбранное:\n")
         getSystemService(ClipboardManager::class.java)
             .setPrimaryClip(ClipData.newPlainText("Milk Probe", report))
     }
@@ -256,6 +326,9 @@ class MainActivity : Activity() {
     private companion object {
         const val DEFAULT_HOST = "192.168.3.19"
         const val KEY_HOST = "host"
+        const val KEY_MIRROR = "mirror"
+        const val KEY_AUTO = "auto"
+        const val KEY_FAVORITES = "favorites"
         const val KEY_BRIGHTNESS = "brightness"
         const val REQUEST_PERMISSIONS = 1
         const val REQUEST_PROJECTION = 2
