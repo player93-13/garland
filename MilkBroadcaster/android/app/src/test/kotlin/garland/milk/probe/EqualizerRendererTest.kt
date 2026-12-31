@@ -78,6 +78,17 @@ class EqualizerRendererTest {
     }
 
     @Test
+    fun heaviestPresetsComeFirstAndLightOnesAreHidden() {
+        val costs = PresetCosts()
+        costs.add("лёгкий", 10_000_000)
+        costs.add("средний", 20_000_000)
+        costs.add("средний", 40_000_000)
+        costs.add("тяжёлый", 50_000_000)
+        assertEquals("тяжёлый — 50 мс; средний — 30 мс", costs.heaviest(25.0))
+        assertEquals("", costs.heaviest(60.0))
+    }
+
+    @Test
     fun dynamicsShowBeatAndIgnoreSilence() {
         val stats = ProbeStats()
         repeat(50) {

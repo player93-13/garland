@@ -76,3 +76,25 @@ class ProbeStats {
         )
     }
 }
+
+/** Время кадра по пресетам: показывает, какие не тянет телефон. */
+class PresetCosts {
+    private class Cost(var frames: Int = 0, var nanos: Long = 0)
+
+    private val costs = HashMap<String, Cost>()
+
+    fun add(preset: String, nanos: Long) {
+        val cost = costs.getOrPut(preset) { Cost() }
+        cost.frames++
+        cost.nanos += nanos
+    }
+
+    /** До пяти самых тяжёлых пресетов со средним кадром дольше [limitMs]. */
+    fun heaviest(limitMs: Double): String = costs
+        .mapValues { it.value.nanos / 1e6 / it.value.frames }
+        .filterValues { it > limitMs }
+        .entries
+        .sortedByDescending { it.value }
+        .take(5)
+        .joinToString("; ") { String.format(Locale.ROOT, "%s — %.0f мс", it.key, it.value) }
+}

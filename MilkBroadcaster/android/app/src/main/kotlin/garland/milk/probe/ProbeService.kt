@@ -65,14 +65,19 @@ class ProbeService : Service() {
     private fun work(kind: SourceKind, picture: Picture, host: String, label: String) {
         val startedAt = System.nanoTime()
         val total = ProbeStats()
+        val costs = PresetCosts()
+        var details = ""
         var failure: String? = null
         try {
             openSource(kind).use { source ->
                 val sender = WallSender.parse(host)?.let { WallSender(it) }
                 try {
-                    openRenderer(picture, source).use { loop(source, it, sender, total, startedAt) }
+                    openRenderer(picture, source).use {
+                        loop(source, it, sender, total, costs, startedAt)
+                    }
                     sender?.send(ByteArray(WallFrame.BYTES)) // погасить стену
                 } finally {
+                    details = source.describe()
                     sender?.close()
                 }
             }
@@ -87,6 +92,9 @@ class ProbeService : Service() {
                     append(" | выход: ").append(outputName())
                     append(String.format(Locale.ROOT, " | %.0f с | ", seconds))
                     append(total.describe(seconds))
+                    if (details.isNotEmpty()) append(" | ").append(details)
+                    val heavy = costs.heaviest(HEAVY_MS)
+                    if (heavy.isNotEmpty()) append(" | тяжёлые: ").append(heavy)
                     if (failure != null) append(" | ошибка: ").append(failure)
                 },
             )
@@ -99,6 +107,7 @@ class ProbeService : Service() {
         renderer: WallRenderer,
         sender: WallSender?,
         total: ProbeStats,
+        costs: PresetCosts,
         startedAt: Long,
     ) {
         val window = FloatArray(source.windowSize)
@@ -124,6 +133,10 @@ class ProbeService : Service() {
                 val renderNanos = System.nanoTime() - renderStartedAt
                 total.addRender(renderNanos)
                 second.addRender(renderNanos)
+                // Первые секунды не в счёт: компиляция шейдеров и плавная смена двух пресетов.
+                if (milk != null && milk.secondsOnPreset() >= 3) {
+                    costs.add(presets.names[milk.index], renderNanos)
+                }
 
                 val outgoing = if (ProbeState.mirror) WallFrame.mirrored(frame) else frame
                 if (sender != null && sender.send(outgoing)) {
@@ -258,6 +271,7 @@ class ProbeService : Service() {
         private const val NOTIFICATION_ID = 1
         private const val FPS = 30
         private const val TICK_NANOS = 1_000_000_000L / (FPS * 2)
+        private const val HEAVY_MS = 25.0
         const val AUTO_SECONDS = 30
         private const val EXTRA_KIND = "kind"
         private const val EXTRA_PICTURE = "picture"

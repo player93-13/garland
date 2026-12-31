@@ -29,6 +29,7 @@ Geometric/Wire Sphere/ORB - Eat me.milk
 Hypnotic/Illusion Radiate/i made hexcollies day! [enhanced 1].milk
 Hypnotic/Illusion Radiate/i made hexcollies day!.milk
 Hypnotic/Polar Mirror/Milk King to the ExtreemFX flexi - divine struggle - Ft AdamFX n Martin - Picasso In Milk Molten Meltdown E.milk
+Hypnotic/Polar Rolling/HDFX with Flexi - AdamFX n Martin - Bubble Gum in our Mindz .milk
 Hypnotic/Polar Rolling/gjlasd bleefed ngaeme - subornomy in creaking circution.milk
 Hypnotic/Polar Static/TonyMilkdrop - Tricolors [Flexi - the psyched out about loop + alien complex] --- Isosceles edit.milk
 Hypnotic/Polar Static/martin - massif central [laser blasting].milk
@@ -45,6 +46,23 @@ Particles/Spaz/Martin - Pixies Party (Hakan mash-up) 4-2.milk
 Particles/Swarm/Halfbreak - Light of Breakers.milk
 Reaction/Cloudy/cope - drove through ghosts to get here.milk
 Reaction/Growth/Shiroijin - Unicorn Hell, Warp 7 Mr Crusher!!!.milk
+Reaction/Liquid Gradient/Aderrasi - Airhandler (Principle of Sharing).milk
+Reaction/Liquid Gradient/Chemlock - Acid Flamewave of Spooky Doom (Zylot & Aderrasi equations).milk
+Reaction/Liquid Gradient/EoS - ether posession.milk
+Reaction/Liquid Gradient/EoS - ether_phat_edit.milk
+Reaction/Liquid Gradient/EoS+Phat - linear clouds_v2.milk
+Reaction/Liquid Gradient/Flexi - leaving colors - magic happened to my wallpaper.milk
+Reaction/Liquid Gradient/Phat_Zylot_EoS Trippy_rotation_v2_alt_colours.milk
+Reaction/Liquid Gradient/Phat_Zylot_EoS spiral_Movements_Beatle.milk
+Reaction/Liquid Gradient/Phat_Zylot_EoS spiral_Movements_Beatle_squaremix.milk
+Reaction/Liquid Gradient/Rovastar - Oozing Resistance.milk
+Reaction/Liquid Gradient/Rovastar-altarsofmadn2(frozentimemix).milk
+Reaction/Liquid Gradient/beta106i - Airhandler (Last Breath - Eden).milk
+Reaction/Liquid Gradient/beta106i - Antidote (Crying Pan).milk
+Reaction/Liquid Gradient/beta106i - Demon Heavy.milk
+Reaction/Liquid Gradient/va ultramix2 - 209_1.milk
+Reaction/Liquid Gradient/va ultramix2 - 253.milk
+Reaction/Liquid Gradient/various - whirygig21.milk
 Reaction/Liquid Ripples/LuxXx - Growing Alien Organs i.milk
 Reaction/Liquid Simmering/Phat_Zylot_EoS spiral_faces_multi colour squeakers.milk
 Reaction/Maze/suksma - absolutely solid waves of terror.milk
@@ -58,6 +76,15 @@ Supernova/Burst/Geiss - Happy Drops.milk
 Supernova/Burst/fiShbRaiN - betelguese3.milk
 Supernova/Gas/Bmelgren&unchained-a(spinningrainmix).milk
 Supernova/Lasers/$$$ Royal - Mashup (290).milk
+Supernova/Lasers/$$$ Royal - Mashup (58).milk
+Supernova/Lasers/$$$ Royal - Mashup (85).milk
+Supernova/Lasers/GreatWho + Hexcollie - Lasershow [stress point].milk
+Supernova/Lasers/GreatWho + Martin + Flexi - Lasershow [sparky kaleidoscope].milk
+Supernova/Lasers/GreatWho + goodie - Lasershow [burning down].milk
+Supernova/Lasers/GreatWho + goodie - Lasershow [sunset rift].milk
+Supernova/Lasers/GreatWho - Lasershow.milk
+Supernova/Lasers/ORB - Fire and Fumes 2.milk
+Supernova/Lasers/ORB - Wheel of Fire.milk
 Supernova/Orbits/EVET - Proteus Core element 5.milk
 Supernova/Orbits/EoS - Apocalypse G.milk
 Supernova/Radiate/fiShbRaiN - the adventures of prismo jenkins.milk

@@ -29,31 +29,53 @@ interface SampleSource : Closeable {
 
     /** Кладёт в [window] последние сэмплы. true, если с прошлого раза пришли новые данные. */
     fun poll(window: FloatArray): Boolean
+
+    /** Подробности источника для отчёта. */
+    fun describe(): String = ""
 }
 
-/** Общий выход телефона. Опрашиваем сами: колбэк Visualizer ограничен 20 Гц. */
+/**
+ * Общий выход телефона. Опрашиваем сами: колбэк Visualizer ограничен 20 Гц.
+ *
+ * Сигнал 8-битный и зависит от громкости телефона. Пока громко, берём его как есть. На тихой
+ * громкости от него остаются 2–3 ступеньки, тогда просим систему нормализовать и сами
+ * возвращаем стёртые удары.
+ */
 class VisualizerSource : SampleSource {
     private val visualizer = Visualizer(0)
     override val sampleRate: Int
     override val windowSize: Int
     private var current: ByteArray
     private var previous: ByteArray
+    private val restorer: BeatRestorer
+
+    private val measurement = Visualizer.MeasurementPeakRms()
+    private var normalized = true
+    private var polls = 0
+    private var normalizedPolls = 0
+    private var quietestDb = 0
+    private var loudestDb = SILENCE_DB
+    private var gain = 1f
 
     init {
         try {
             visualizer.setEnabled(false)
             val size = Visualizer.getCaptureSizeRange()[1]
             requireSuccess("setCaptureSize", visualizer.setCaptureSize(size))
-            // NORMALIZED растягивает каждый аудиобуфер до полной шкалы и стирает бит.
             requireSuccess(
                 "setScalingMode",
-                visualizer.setScalingMode(Visualizer.SCALING_MODE_AS_PLAYED),
+                visualizer.setScalingMode(Visualizer.SCALING_MODE_NORMALIZED),
+            )
+            requireSuccess(
+                "setMeasurementMode",
+                visualizer.setMeasurementMode(Visualizer.MEASUREMENT_MODE_PEAK_RMS),
             )
             requireSuccess("setEnabled", visualizer.setEnabled(true))
             windowSize = size
             sampleRate = visualizer.samplingRate / 1000 // API отдаёт миллигерцы
             current = ByteArray(size)
             previous = ByteArray(size)
+            restorer = BeatRestorer(sampleRate)
         } catch (e: Exception) {
             visualizer.release()
             throw e
@@ -61,13 +83,49 @@ class VisualizerSource : SampleSource {
     }
 
     override fun poll(window: FloatArray): Boolean {
+        requireSuccess("getMeasurementPeakRms", visualizer.getMeasurementPeakRms(measurement))
+        val peakDb = measurement.mPeak / 100 // API отдаёт сотые доли дБ
+        polls++
+        if (peakDb > SILENCE_DB) {
+            quietestDb = minOf(quietestDb, peakDb)
+            loudestDb = maxOf(loudestDb, peakDb)
+            chooseScaling(peakDb)
+        }
+        if (normalized) normalizedPolls++
+
         requireSuccess("getWaveForm", visualizer.getWaveForm(current))
         for (i in window.indices) {
             window[i] = ((current[i].toInt() and 0xFF) - 128) / 128f
         }
+        if (normalized) {
+            restorer.restore(window)
+        } else {
+            // Измеритель помнит полсекунды, поэтому удары внутри такта он не сглаживает.
+            val target = (0.9f / 10f.pow(peakDb / 20f)).coerceIn(1f, MAX_GAIN)
+            gain += (target - gain) * 0.02f
+            for (i in window.indices) window[i] = (window[i] * gain).coerceIn(-1f, 1f)
+        }
         val fresh = !current.contentEquals(previous)
         previous = current.also { current = previous }
         return fresh
+    }
+
+    override fun describe(): String =
+        if (loudestDb == SILENCE_DB) {
+            "измеритель молчит"
+        } else {
+            "громкость $quietestDb…$loudestDb дБ, нормализация ${100 * normalizedPolls / maxOf(1, polls)}%"
+        }
+
+    /** Разные пороги, чтобы режим не прыгал на границе. */
+    private fun chooseScaling(peakDb: Int) {
+        val wanted = if (normalized) peakDb < LOUD_DB else peakDb < QUIET_DB
+        if (wanted == normalized) return
+        val mode = if (wanted) Visualizer.SCALING_MODE_NORMALIZED else Visualizer.SCALING_MODE_AS_PLAYED
+        requireSuccess("setScalingMode", visualizer.setScalingMode(mode))
+        normalized = wanted
+        gain = 1f
+        restorer.reset()
     }
 
     override fun close() {
@@ -76,6 +134,13 @@ class VisualizerSource : SampleSource {
 
     private fun requireSuccess(call: String, status: Int) {
         if (status != Visualizer.SUCCESS) throw IOException("Visualizer.$call: код $status")
+    }
+
+    private companion object {
+        const val SILENCE_DB = -96
+        const val QUIET_DB = -20
+        const val LOUD_DB = -14
+        const val MAX_GAIN = 8f
     }
 }
 

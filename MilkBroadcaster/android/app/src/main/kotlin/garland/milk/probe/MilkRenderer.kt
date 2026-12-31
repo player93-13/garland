@@ -157,8 +157,8 @@ class MilkRenderer(private val presets: PresetLibrary, fps: Int) : WallRenderer 
     }
 
     companion object {
-        // По 16×16 точек на светодиод.
-        const val WIDTH = WallFrame.WIDTH * 16
-        const val HEIGHT = WallFrame.HEIGHT * 16
+        // По 8×8 точек на светодиод: стене хватает, а тяжёлые пресеты успевают.
+        const val WIDTH = WallFrame.WIDTH * 8
+        const val HEIGHT = WallFrame.HEIGHT * 8
     }
 }
