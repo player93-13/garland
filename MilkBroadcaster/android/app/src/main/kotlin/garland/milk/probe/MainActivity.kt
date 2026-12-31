@@ -82,8 +82,9 @@ class MainActivity : Activity() {
 
         host = EditText(this).apply {
             hint = "IP гирлянды (пусто — без отправки)"
-            inputType = InputType.TYPE_CLASS_PHONE
-            setText(preferences.getString(KEY_HOST, ""))
+            // На телефонной и цифровой клавиатуре Samsung нельзя ввести точку.
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setText(preferences.getString(KEY_HOST, null).orEmpty().ifBlank { DEFAULT_HOST })
         }
         column.addView(host)
 
@@ -253,6 +254,7 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private companion object {
+        const val DEFAULT_HOST = "192.168.3.19"
         const val KEY_HOST = "host"
         const val KEY_BRIGHTNESS = "brightness"
         const val REQUEST_PERMISSIONS = 1
